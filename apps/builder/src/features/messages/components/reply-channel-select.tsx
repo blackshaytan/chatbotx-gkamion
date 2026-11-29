@@ -55,19 +55,18 @@ export const ReplyChannelSelect = ({
     return null
   }
 
-  const resolveLabel = (option: ReplyChannelOption) =>
-    option.channel === "smtp"
-      ? t("replyChannelEmail")
-      : (option.name ?? option.channel)
-
-  const selectedLabel = resolveLabel(selected)
+  // Toolbar / menu labels are the short channel name (Telegram, Email, MAX…),
+  // never the raw inbox title (`@id0314…_bot`), which overflows on mobile.
+  const channelLabel = (channel: ChannelType) =>
+    channel === "smtp" ? t("replyChannelEmail") : undefined
 
   if (options.length === 1) {
     return (
       <InboxIcon
         channel={selected.channel}
-        label={selectedLabel}
+        label={channelLabel(selected.channel)}
         size="small"
+        wrapperClassName="max-w-[7.5rem]"
       />
     )
   }
@@ -78,14 +77,15 @@ export const ReplyChannelSelect = ({
         render={
           <Button
             aria-label={t("replyChannel")}
-            className="h-auto gap-1 px-1.5 py-1"
+            className="h-auto min-w-0 max-w-[8.5rem] gap-1 px-1.5 py-1"
             type="button"
             variant="ghost"
           >
             <InboxIcon
               channel={selected.channel}
-              label={selectedLabel}
+              label={channelLabel(selected.channel)}
               size="small"
+              wrapperClassName="min-w-0"
             />
             <ChevronDownIcon aria-hidden="true" className="size-3.5 shrink-0" />
           </Button>
@@ -99,7 +99,7 @@ export const ReplyChannelSelect = ({
           >
             <InboxIcon
               channel={option.channel}
-              label={resolveLabel(option)}
+              label={channelLabel(option.channel)}
               size="small"
             />
           </DropdownMenuItem>

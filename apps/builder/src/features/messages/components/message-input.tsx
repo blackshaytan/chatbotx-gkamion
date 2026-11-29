@@ -636,8 +636,8 @@ export const MessageInput = () => {
               )}
             </div>
           )}
-          <div className="scrollbar-hide flex w-full items-center gap-2 overflow-x-auto ps-2.5">
-            <div className="min-w-0 flex-1">
+          <div className="flex w-full items-center gap-2 ps-2.5">
+            <div className="min-w-0 shrink">
               {!isCommentThread &&
               selectedInboxId &&
               (replyChannels?.options.length ?? 0) > 0 ? (
@@ -656,6 +656,8 @@ export const MessageInput = () => {
               ) : (
                 <InboxIcon
                   channel={(contactInbox?.channel ?? "webchat") as ChannelType}
+                  size="small"
+                  wrapperClassName="max-w-[7.5rem]"
                 />
               )}
             </div>
