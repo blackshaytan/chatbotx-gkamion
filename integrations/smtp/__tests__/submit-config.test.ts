@@ -1,0 +1,96 @@
+import { describe, expect, test } from "vitest"
+import {
+  LOCAL_SUBMIT_PORT,
+  parseSmtpSubmitConfig,
+  resolveLocalSubmitHost,
+} from "../src/lib/submit-config"
+
+const HOST_ERROR = /SMTP_SUBMIT_HOST/
+const DOMAINS_ERROR = /SMTP_SUBMIT_DOMAINS/
+
+describe("parseSmtpSubmitConfig", () => {
+  test("is disabled when the host is unset or blank", () => {
+    expect(parseSmtpSubmitConfig({})).toEqual({ enabled: false })
+    expect(
+      parseSmtpSubmitConfig({
+        SMTP_SUBMIT_HOST: "  ",
+        SMTP_SUBMIT_DOMAINS: "gkamion.ru",
+      }),
+    ).toEqual({ enabled: false })
+  })
+
+  test("normalizes the domain allow-list", () => {
+    expect(
+      parseSmtpSubmitConfig({
+        SMTP_SUBMIT_HOST: " 127.0.0.1 ",
+        SMTP_SUBMIT_DOMAINS: " gkamion.ru, Example.COM ,,",
+      }),
+    ).toEqual({
+      enabled: true,
+      host: "127.0.0.1",
+      domains: new Set(["gkamion.ru", "example.com"]),
+    })
+  })
+
+  test.each([
+    "::1",
+    "localhost",
+    "mail.gkamion.ru",
+    "10.0.0.5",
+  ])("rejects host %s", (host) => {
+    expect(() =>
+      parseSmtpSubmitConfig({
+        SMTP_SUBMIT_HOST: host,
+        SMTP_SUBMIT_DOMAINS: "gkamion.ru",
+      }),
+    ).toThrow(HOST_ERROR)
+  })
+
+  test.each([
+    undefined,
+    "",
+    " , ",
+  ])("rejects loopback without domains (%s)", (domains) => {
+    expect(() =>
+      parseSmtpSubmitConfig({
+        SMTP_SUBMIT_HOST: "127.0.0.1",
+        SMTP_SUBMIT_DOMAINS: domains,
+      }),
+    ).toThrow(DOMAINS_ERROR)
+  })
+})
+
+describe("resolveLocalSubmitHost", () => {
+  const enabled = parseSmtpSubmitConfig({
+    SMTP_SUBMIT_HOST: "127.0.0.1",
+    SMTP_SUBMIT_DOMAINS: "gkamion.ru",
+  })
+
+  test("routes allow-listed senders, including display names", () => {
+    expect(
+      resolveLocalSubmitHost(
+        enabled,
+        'Автозапчасти "GKamion" <sales@gkamion.ru>',
+      ),
+    ).toBe("127.0.0.1")
+    expect(resolveLocalSubmitHost(enabled, "S.Barinov@GKamion.ru")).toBe(
+      "127.0.0.1",
+    )
+  })
+
+  test("keeps other senders on their own server", () => {
+    expect(resolveLocalSubmitHost(enabled, "user@gmail.com")).toBeNull()
+    expect(resolveLocalSubmitHost(enabled, "sales@sub.gkamion.ru")).toBeNull()
+    expect(resolveLocalSubmitHost(enabled, "no address here")).toBeNull()
+  })
+
+  test("is null when disabled", () => {
+    expect(
+      resolveLocalSubmitHost({ enabled: false }, "sales@gkamion.ru"),
+    ).toBeNull()
+  })
+
+  test("submits on port 25", () => {
+    expect(LOCAL_SUBMIT_PORT).toBe(25)
+  })
+})
