@@ -29,14 +29,18 @@ const createTransport = (auth: SmtpAuthValue, localHost: string | null) => {
 
 /**
  * Pins MAIL FROM to the same address the local-submit gate allow-listed, so an
- * envelope cannot be spoofed past the gate by a crafted display name.
+ * envelope cannot be spoofed past the gate by a crafted display name. `to` is
+ * set explicitly because nodemailer clears recipients once `envelope` is given.
  */
-const resolveLocalEnvelope = (from: string): { from: string } => {
+const resolveLocalEnvelope = (
+  from: string,
+  to: string,
+): { from: string; to: string } => {
   const address = extractSmtpSenderAddress(from)
   if (!address) {
     throw new Error("Local SMTP submit needs a valid sender address")
   }
-  return { from: address }
+  return { from: address, to }
 }
 
 export const sendMail = async (
@@ -47,7 +51,9 @@ export const sendMail = async (
     parseSmtpSubmitConfig(process.env),
     mail.from,
   )
-  const localEnvelope = localHost ? resolveLocalEnvelope(mail.from) : null
+  const localEnvelope = localHost
+    ? resolveLocalEnvelope(mail.from, mail.to)
+    : null
   const transporter = createTransport(ctx.auth, localHost)
 
   const info = await transporter.sendMail({

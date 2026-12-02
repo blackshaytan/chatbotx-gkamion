@@ -81,7 +81,9 @@ describe("sendMail transport selection", () => {
       expect.objectContaining({ from, to: "client@mail.ru" }),
     )
     expect(sendMailMock).toHaveBeenCalledWith(
-      expect.objectContaining({ envelope: { from: "sales@gkamion.ru" } }),
+      expect.objectContaining({
+        envelope: { from: "sales@gkamion.ru", to: "client@mail.ru" },
+      }),
     )
     expect(result).toEqual({ messageId: "<id@gkamion.ru>" })
   })

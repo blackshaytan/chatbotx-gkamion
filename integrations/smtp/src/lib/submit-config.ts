@@ -1,3 +1,5 @@
+import addressparser from "nodemailer/lib/addressparser/index.js"
+
 /**
  * Exim on this host relays unauthenticated mail only from 127.0.0.1
  * (`relay_from_hosts`); `::1` is not in that list.
@@ -39,23 +41,18 @@ export const parseSmtpSubmitConfig = (env: SmtpSubmitEnv): SmtpSubmitConfig => {
   return { enabled: true, host: LOOPBACK_HOST, domains }
 }
 
-const SENDER_EMAIL = /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i
-const TRAILING_ANGLED_ADDRESS = /<([^>]+)>$/
-
 /**
- * The sender address nodemailer uses as MAIL FROM and that `fromAddressSchema`
- * validates: the trailing `<…>` group, else the whole trimmed value. Anchored
- * so a value that does not end in an address fails closed instead of matching
- * an address embedded elsewhere in the string.
+ * The single sender address of a `From` value, parsed with the same parser
+ * nodemailer uses for MAIL FROM, so the gate and the pinned envelope agree.
+ * Anything other than exactly one address returns null and fails closed.
  */
 export const extractSmtpSenderAddress = (from: string): string | null => {
-  const trimmed = from.trim()
-  const angled = trimmed.match(TRAILING_ANGLED_ADDRESS)
-  const candidate = (angled?.[1] ?? trimmed).trim()
-  if (!SENDER_EMAIL.test(candidate)) {
+  const parsed = addressparser(from, { flatten: true })
+  if (parsed.length !== 1) {
     return null
   }
-  return candidate.toLowerCase()
+  const address = parsed[0]?.address?.trim().toLowerCase()
+  return address || null
 }
 
 export const resolveLocalSubmitHost = (

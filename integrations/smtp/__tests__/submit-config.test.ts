@@ -95,15 +95,21 @@ describe("resolveLocalSubmitHost", () => {
     expect(LOCAL_SUBMIT_PORT).toBe(25)
   })
 
-  test("routes by the last address, the one the MAIL FROM uses", () => {
+  test("routes by the parsed sender, never by an allow-listed address hidden in the From", () => {
     expect(
       resolveLocalSubmitHost(enabled, '"<sales@gkamion.ru>" <evil@other.com>'),
     ).toBeNull()
-  })
-
-  test("refuses ambiguous senders that do not end in an address", () => {
     expect(
       resolveLocalSubmitHost(enabled, '"<sales@gkamion.ru>" evil@other.com'),
+    ).toBeNull()
+  })
+
+  test("refuses multi-address From values, which diverge from MAIL FROM", () => {
+    expect(
+      resolveLocalSubmitHost(enabled, "evil@other.com, <sales@gkamion.ru>"),
+    ).toBeNull()
+    expect(
+      resolveLocalSubmitHost(enabled, "<evil@other.com> <sales@gkamion.ru>"),
     ).toBeNull()
   })
 })
@@ -121,16 +127,14 @@ describe("extractSmtpSenderAddress", () => {
     ).toBe("sales@gkamion.ru")
   })
 
-  test("returns the last angled address, matching nodemailer", () => {
+  test("returns null for multiple addresses", () => {
     expect(
-      extractSmtpSenderAddress('"<sales@gkamion.ru>" <evil@other.com>'),
-    ).toBe("evil@other.com")
+      extractSmtpSenderAddress("evil@other.com, <sales@gkamion.ru>"),
+    ).toBeNull()
   })
 
-  test("returns null when no address ends the string", () => {
+  test("returns null when there is no address", () => {
     expect(extractSmtpSenderAddress("no address here")).toBeNull()
-    expect(
-      extractSmtpSenderAddress('"<sales@gkamion.ru>" evil@other.com'),
-    ).toBeNull()
+    expect(extractSmtpSenderAddress("   ")).toBeNull()
   })
 })
