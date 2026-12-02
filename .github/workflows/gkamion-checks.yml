@@ -141,6 +141,13 @@ jobs:
       - working-directory: packages/encryption
         run: pnpm exec vitest run __tests__/media-token.test.ts
 
+      - working-directory: integrations/smtp
+        run: >-
+          pnpm exec vitest run
+          __tests__/submit-config.test.ts
+          __tests__/send-mail.test.ts
+          __tests__/outgoing.test.ts
+
       - working-directory: apps/worker
         run: >-
           pnpm exec vitest run
@@ -158,6 +165,7 @@ jobs:
           __tests__/integration-worker-incoming-message.test.ts
           __tests__/voice-opt-out.test.ts
           __tests__/external-request-handler.test.ts
+          __tests__/smtp-submit-env.test.ts
 
   check-types:
     name: Types
