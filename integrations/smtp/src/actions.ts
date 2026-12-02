@@ -48,7 +48,10 @@ export const sendMail = async (
 ): Promise<{ messageId: string }> => {
   const { ctx, ...mail } = props
   const localHost = resolveLocalSubmitHost(
-    parseSmtpSubmitConfig(process.env),
+    parseSmtpSubmitConfig({
+      SMTP_SUBMIT_HOST: process.env.SMTP_SUBMIT_HOST,
+      SMTP_SUBMIT_DOMAINS: process.env.SMTP_SUBMIT_DOMAINS,
+    }),
     mail.from,
   )
   const localEnvelope = localHost
