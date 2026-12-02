@@ -1,3 +1,4 @@
+import { parseSmtpSubmitConfig } from "@chatbotx.io/integration-smtp/submit-config"
 import { createEnv } from "@t3-oss/env-core"
 import { z } from "zod"
 
@@ -124,7 +125,16 @@ export const env = createEnv({
       .min(1)
       .max(1000)
       .default(10),
+    // Local Exim submit for SMTP channels; only 127.0.0.1 is relayed
+    // unauthenticated. Cross-field rules are checked right after createEnv.
+    SMTP_SUBMIT_HOST: z.string().optional(),
+    // Comma-separated sender domains sent via SMTP_SUBMIT_HOST, e.g. gkamion.ru.
+    SMTP_SUBMIT_DOMAINS: z.string().optional(),
   },
   runtimeEnv: process.env,
   skipValidation: process.env.SKIP_ENV_CHECK === "true",
 })
+
+if (process.env.SKIP_ENV_CHECK !== "true") {
+  parseSmtpSubmitConfig(env)
+}
