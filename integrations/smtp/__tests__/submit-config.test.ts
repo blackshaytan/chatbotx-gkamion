@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest"
 import {
+  extractSmtpSenderAddress,
   LOCAL_SUBMIT_PORT,
   parseSmtpSubmitConfig,
   resolveLocalSubmitHost,
@@ -92,5 +93,44 @@ describe("resolveLocalSubmitHost", () => {
 
   test("submits on port 25", () => {
     expect(LOCAL_SUBMIT_PORT).toBe(25)
+  })
+
+  test("routes by the last address, the one the MAIL FROM uses", () => {
+    expect(
+      resolveLocalSubmitHost(enabled, '"<sales@gkamion.ru>" <evil@other.com>'),
+    ).toBeNull()
+  })
+
+  test("refuses ambiguous senders that do not end in an address", () => {
+    expect(
+      resolveLocalSubmitHost(enabled, '"<sales@gkamion.ru>" evil@other.com'),
+    ).toBeNull()
+  })
+})
+
+describe("extractSmtpSenderAddress", () => {
+  test("returns the lowercased plain address", () => {
+    expect(extractSmtpSenderAddress("S.Barinov@GKamion.ru")).toBe(
+      "s.barinov@gkamion.ru",
+    )
+  })
+
+  test("returns the angled address of a display-name sender", () => {
+    expect(
+      extractSmtpSenderAddress('Автозапчасти "GKamion" <Sales@GKamion.ru>'),
+    ).toBe("sales@gkamion.ru")
+  })
+
+  test("returns the last angled address, matching nodemailer", () => {
+    expect(
+      extractSmtpSenderAddress('"<sales@gkamion.ru>" <evil@other.com>'),
+    ).toBe("evil@other.com")
+  })
+
+  test("returns null when no address ends the string", () => {
+    expect(extractSmtpSenderAddress("no address here")).toBeNull()
+    expect(
+      extractSmtpSenderAddress('"<sales@gkamion.ru>" evil@other.com'),
+    ).toBeNull()
   })
 })

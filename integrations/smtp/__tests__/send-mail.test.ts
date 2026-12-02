@@ -80,7 +80,25 @@ describe("sendMail transport selection", () => {
     expect(sendMailMock).toHaveBeenCalledWith(
       expect.objectContaining({ from, to: "client@mail.ru" }),
     )
+    expect(sendMailMock).toHaveBeenCalledWith(
+      expect.objectContaining({ envelope: { from: "sales@gkamion.ru" } }),
+    )
     expect(result).toEqual({ messageId: "<id@gkamion.ru>" })
+  })
+
+  test("pins the local envelope to the last address of a crafted From", async () => {
+    vi.stubEnv("SMTP_SUBMIT_HOST", "127.0.0.1")
+    vi.stubEnv("SMTP_SUBMIT_DOMAINS", "gkamion.ru")
+
+    await sendMail(mail('"<sales@gkamion.ru>" <evil@other.com>'))
+
+    expect(createTransportMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({ host: "127.0.0.1" }),
+    )
+    expect(createTransportMock).toHaveBeenCalledWith(channelTransport)
+    expect(sendMailMock).toHaveBeenCalledWith(
+      expect.not.objectContaining({ envelope: expect.anything() }),
+    )
   })
 
   test("keeps other sender domains on the channel server", async () => {
@@ -90,6 +108,15 @@ describe("sendMail transport selection", () => {
     await sendMail(mail("user@gmail.com"))
 
     expect(createTransportMock).toHaveBeenCalledWith(channelTransport)
+    expect(sendMailMock).toHaveBeenCalledWith(
+      expect.not.objectContaining({ envelope: expect.anything() }),
+    )
+  })
+
+  test("does not pass an envelope on the channel path", async () => {
+    await sendMail(mail("sales@gkamion.ru"))
+
+    expect(sendMailMock.mock.calls[0]?.[0]).not.toHaveProperty("envelope")
   })
 
   test("fails before connecting when the config is invalid", async () => {

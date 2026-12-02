@@ -1,5 +1,3 @@
-import { extractEmailAddress } from "../schema"
-
 /**
  * Exim on this host relays unauthenticated mail only from 127.0.0.1
  * (`relay_from_hosts`); `::1` is not in that list.
@@ -41,6 +39,25 @@ export const parseSmtpSubmitConfig = (env: SmtpSubmitEnv): SmtpSubmitConfig => {
   return { enabled: true, host: LOOPBACK_HOST, domains }
 }
 
+const SENDER_EMAIL = /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i
+const TRAILING_ANGLED_ADDRESS = /<([^>]+)>$/
+
+/**
+ * The sender address nodemailer uses as MAIL FROM and that `fromAddressSchema`
+ * validates: the trailing `<…>` group, else the whole trimmed value. Anchored
+ * so a value that does not end in an address fails closed instead of matching
+ * an address embedded elsewhere in the string.
+ */
+export const extractSmtpSenderAddress = (from: string): string | null => {
+  const trimmed = from.trim()
+  const angled = trimmed.match(TRAILING_ANGLED_ADDRESS)
+  const candidate = (angled?.[1] ?? trimmed).trim()
+  if (!SENDER_EMAIL.test(candidate)) {
+    return null
+  }
+  return candidate.toLowerCase()
+}
+
 export const resolveLocalSubmitHost = (
   config: SmtpSubmitConfig,
   from: string,
@@ -48,7 +65,7 @@ export const resolveLocalSubmitHost = (
   if (!config.enabled) {
     return null
   }
-  const address = extractEmailAddress(from)
+  const address = extractSmtpSenderAddress(from)
   if (!address) {
     return null
   }
