@@ -7,9 +7,12 @@ const mocks = vi.hoisted(() => ({
   conversationFindBy: vi.fn(),
   createReplyModel: vi.fn(),
   emit: vi.fn(),
+  enqueueExternalAgentReply: vi.fn(),
   findTriggerMessage: vi.fn(),
   getSafeSinceTime: vi.fn(),
+  isExternalAgentInbox: vi.fn(),
   loggerInfo: vi.fn(),
+  setBotEnabledByIds: vi.fn(),
   streamText: vi.fn(),
   workspaceFindById: vi.fn(),
   workspaceIsActiveNow: vi.fn(),
@@ -20,7 +23,10 @@ vi.mock("@chatbotx.io/automated-response", () => ({
 }))
 vi.mock("@chatbotx.io/business", () => ({
   aiAgentService: { findDefault: mocks.aiAgentFindDefault },
-  conversationService: { findBy: mocks.conversationFindBy },
+  conversationService: {
+    findBy: mocks.conversationFindBy,
+    setBotEnabledByIds: mocks.setBotEnabledByIds,
+  },
   workspaceService: {
     findById: mocks.workspaceFindById,
     isActiveNow: mocks.workspaceIsActiveNow,
@@ -39,6 +45,9 @@ vi.mock("@chatbotx.io/redis", () => ({
   distributedLock: {
     runExclusive: async ({ fn }: { fn: () => Promise<unknown> }) => await fn(),
   },
+}))
+vi.mock("@chatbotx.io/worker-config", () => ({
+  enqueueExternalAgentReply: mocks.enqueueExternalAgentReply,
 }))
 vi.mock("ai", () => ({
   stepCountIs: () => () => true,
@@ -67,6 +76,9 @@ vi.mock("../src/lib/db", () => ({
 vi.mock("../src/lib/logger", () => ({
   logger: { info: mocks.loggerInfo, warn: vi.fn() },
 }))
+vi.mock("../src/integration/external-agent-inbox", () => ({
+  isExternalAgentInbox: mocks.isExternalAgentInbox,
+}))
 vi.mock("../src/integration/handlers/ai-agent-actions/action-executor", () => ({
   executeAIAgentAction: mocks.actionExecutor,
 }))
@@ -85,6 +97,9 @@ describe("processHandoffReentry", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.automatedResponseEnqueue.mockResolvedValue(undefined)
+    mocks.enqueueExternalAgentReply.mockResolvedValue(undefined)
+    mocks.setBotEnabledByIds.mockResolvedValue(undefined)
+    mocks.isExternalAgentInbox.mockResolvedValue(false)
     mocks.emit.mockResolvedValue(undefined)
     mocks.getSafeSinceTime.mockReturnValue(new Date("2026-09-21T00:00:00.000Z"))
     mocks.workspaceFindById.mockResolvedValue({ id: "workspace-1" })
@@ -163,6 +178,7 @@ describe("processHandoffReentry", () => {
         "Tôi muốn xem thông tin tự động trước, chưa cần gặp nhân viên.",
       workspaceId: "workspace-1",
     })
+    expect(mocks.enqueueExternalAgentReply).not.toHaveBeenCalled()
     expect(mocks.emit).not.toHaveBeenCalled()
     expect(mocks.findTriggerMessage).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -184,9 +200,87 @@ describe("processHandoffReentry", () => {
           "Tôi muốn xem thông tin tự động trước, chưa cần gặp nhân viên.",
       }),
     )
+    expect(mocks.enqueueExternalAgentReply).not.toHaveBeenCalled()
     expect(mocks.createReplyModel).not.toHaveBeenCalled()
     expect(mocks.streamText).not.toHaveBeenCalled()
     expect(mocks.emit).not.toHaveBeenCalled()
+  })
+
+  test("forwards to the external agent when the bot is already enabled on an external inbox", async () => {
+    mocks.conversationFindBy.mockResolvedValue({ botEnabled: true })
+    mocks.isExternalAgentInbox.mockResolvedValue(true)
+
+    await processHandoffReentry(data)
+
+    expect(mocks.enqueueExternalAgentReply).toHaveBeenCalledWith({
+      workspaceId: "workspace-1",
+      conversationId: "conversation-1",
+      contactInboxId: "contact-inbox-1",
+      messageId: "message-1",
+    })
+    expect(mocks.automatedResponseEnqueue).not.toHaveBeenCalled()
+    expect(mocks.setBotEnabledByIds).not.toHaveBeenCalled()
+    expect(mocks.streamText).not.toHaveBeenCalled()
+    expect(mocks.emit).not.toHaveBeenCalled()
+    expect(mocks.loggerInfo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: "already_enabled",
+        reason: "external_agent",
+      }),
+      expect.any(String),
+    )
+  })
+
+  test("resumes the external agent when no default AIAgent exists", async () => {
+    mocks.conversationFindBy.mockResolvedValue({ botEnabled: false })
+    mocks.aiAgentFindDefault.mockResolvedValue(null)
+    mocks.isExternalAgentInbox.mockResolvedValue(true)
+
+    await processHandoffReentry(data)
+
+    expect(mocks.setBotEnabledByIds).toHaveBeenCalledWith({
+      workspaceId: "workspace-1",
+      ids: ["conversation-1"],
+      botEnabled: true,
+      triggerContext: {
+        triggerSource: "worker",
+        triggerHandler: "processHandoffReentry",
+        triggerType: "ai_agent_handoff_reentry_external_fallback",
+      },
+    })
+    expect(mocks.enqueueExternalAgentReply).toHaveBeenCalledWith({
+      workspaceId: "workspace-1",
+      conversationId: "conversation-1",
+      contactInboxId: "contact-inbox-1",
+      messageId: "message-1",
+    })
+    expect(mocks.automatedResponseEnqueue).not.toHaveBeenCalled()
+    expect(mocks.streamText).not.toHaveBeenCalled()
+    expect(mocks.emit).not.toHaveBeenCalled()
+    expect(mocks.loggerInfo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: "executed",
+        reason: "external_agent_fallback",
+      }),
+      expect.any(String),
+    )
+  })
+
+  test("still fails with no_default_agent when the inbox has no external agent", async () => {
+    mocks.conversationFindBy.mockResolvedValue({ botEnabled: false })
+    mocks.aiAgentFindDefault.mockResolvedValue(null)
+    mocks.isExternalAgentInbox.mockResolvedValue(false)
+
+    await processHandoffReentry(data)
+
+    expect(mocks.setBotEnabledByIds).not.toHaveBeenCalled()
+    expect(mocks.enqueueExternalAgentReply).not.toHaveBeenCalled()
+    expect(mocks.automatedResponseEnqueue).not.toHaveBeenCalled()
+    expect(mocks.emit).toHaveBeenCalledOnce()
+    expect(mocks.loggerInfo).toHaveBeenCalledWith(
+      expect.objectContaining({ outcome: "no_default_agent" }),
+      expect.any(String),
+    )
   })
 
   test("emits one failure event for a final no-match outcome", async () => {

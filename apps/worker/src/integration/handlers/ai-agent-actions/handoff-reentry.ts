@@ -15,12 +15,16 @@ import {
 } from "@chatbotx.io/database/repositories"
 import { emit } from "@chatbotx.io/event-bus"
 import { distributedLock } from "@chatbotx.io/redis"
-import type { AIJobProcessHandoffReentry } from "@chatbotx.io/worker-config"
+import {
+  type AIJobProcessHandoffReentry,
+  enqueueExternalAgentReply,
+} from "@chatbotx.io/worker-config"
 import { stepCountIs, streamText } from "ai"
 import { normalizeError } from "universal-error-normalizer"
 import { createReplyModel, getProviderName } from "../../../lib/ai/reply-model"
 import { detectConversationAndContactInbox } from "../../../lib/db"
 import { logger } from "../../../lib/logger"
+import { isExternalAgentInbox } from "../../external-agent-inbox"
 import { TRIGGER_MESSAGE_LOOKBACK_MS } from "../shared/trigger-message"
 import {
   createHandoffReentrySelectionTool,
@@ -121,6 +125,11 @@ async function completeOutcome(
  * Runs only while an explicit human handoff is still active. This is not a
  * reply pass: it has one forced selection tool and can only enable the bot
  * after the selected rule's evidence is validated against the trigger message.
+ *
+ * Workspaces that answer via an external agent (Hermes) and have no default
+ * built-in AIAgent cannot run that classifier. For those inboxes we resume the
+ * bot and forward the trigger to the external agent instead of dropping the
+ * turn as `no_default_agent`.
  */
 export async function processHandoffReentry(
   props: AIJobProcessHandoffReentry["data"],
@@ -177,7 +186,21 @@ export async function processHandoffReentry(
       }
       const triggerMessageText = triggerMessage.text
 
+      const usesExternalAgent = await isExternalAgentInbox({
+        conversation,
+        contactInboxId: contactInbox.id,
+      })
+
       const forwardTriggerMessage = async () => {
+        if (usesExternalAgent) {
+          await enqueueExternalAgentReply({
+            workspaceId: conversation.workspaceId,
+            conversationId: conversation.id,
+            contactInboxId: contactInbox.id,
+            messageId: props.messageId,
+          })
+          return
+        }
         await automatedResponseService.enqueue({
           conversationId: conversation.id,
           contactInboxId: contactInbox.id,
@@ -194,6 +217,7 @@ export async function processHandoffReentry(
           contactId: conversation.contactId,
           messageId: props.messageId,
           outcome: "already_enabled",
+          reason: usesExternalAgent ? "external_agent" : undefined,
           workspaceId: conversation.workspaceId,
         })
         return
@@ -201,6 +225,33 @@ export async function processHandoffReentry(
 
       const aiAgent = await aiAgentService.findDefault(conversation.workspaceId)
       if (!aiAgent) {
+        if (usesExternalAgent) {
+          await conversationService.setBotEnabledByIds({
+            workspaceId: conversation.workspaceId,
+            ids: [conversation.id],
+            botEnabled: true,
+            triggerContext: {
+              triggerSource: "worker",
+              triggerHandler: "processHandoffReentry",
+              triggerType: "ai_agent_handoff_reentry_external_fallback",
+            },
+          })
+          await enqueueExternalAgentReply({
+            workspaceId: conversation.workspaceId,
+            conversationId: conversation.id,
+            contactInboxId: contactInbox.id,
+            messageId: props.messageId,
+          })
+          await completeOutcome({
+            conversationId: conversation.id,
+            contactId: conversation.contactId,
+            messageId: props.messageId,
+            outcome: "executed",
+            reason: "external_agent_fallback",
+            workspaceId: conversation.workspaceId,
+          })
+          return
+        }
         await completeOutcome({
           conversationId: conversation.id,
           contactId: conversation.contactId,
