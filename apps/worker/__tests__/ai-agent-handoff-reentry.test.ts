@@ -232,7 +232,10 @@ describe("processHandoffReentry", () => {
   })
 
   test("resumes the external agent when no default AIAgent exists", async () => {
-    mocks.conversationFindBy.mockResolvedValue({ botEnabled: false })
+    mocks.conversationFindBy.mockResolvedValue({
+      botEnabled: false,
+      handedOverAt: null,
+    })
     mocks.aiAgentFindDefault.mockResolvedValue(null)
     mocks.isExternalAgentInbox.mockResolvedValue(true)
 
@@ -261,6 +264,31 @@ describe("processHandoffReentry", () => {
       expect.objectContaining({
         outcome: "executed",
         reason: "external_agent_fallback",
+      }),
+      expect.any(String),
+    )
+  })
+
+  test("keeps an agent handover with managers when handedOverAt is set", async () => {
+    mocks.conversationFindBy.mockResolvedValue({
+      botEnabled: false,
+      handedOverAt: new Date("2026-12-07T19:17:57.000Z"),
+    })
+    mocks.aiAgentFindDefault.mockResolvedValue(null)
+    mocks.isExternalAgentInbox.mockResolvedValue(true)
+
+    await processHandoffReentry(data)
+
+    expect(mocks.setBotEnabledByIds).not.toHaveBeenCalled()
+    expect(mocks.enqueueExternalAgentReply).not.toHaveBeenCalled()
+    expect(mocks.automatedResponseEnqueue).not.toHaveBeenCalled()
+    expect(mocks.streamText).not.toHaveBeenCalled()
+    expect(mocks.aiAgentFindDefault).not.toHaveBeenCalled()
+    expect(mocks.emit).toHaveBeenCalledOnce()
+    expect(mocks.loggerInfo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: "agent_handover_locked",
+        reason: "handed_over_at",
       }),
       expect.any(String),
     )
