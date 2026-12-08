@@ -43,6 +43,7 @@ type HandoffReentryOutcome =
   | "no_default_agent"
   | "no_eligible_rule"
   | "no_match"
+  | "agent_handover_locked"
   | "executed"
   | "provider_unavailable"
   | "workspace_inactive"
@@ -66,6 +67,7 @@ const FAILURE_OUTCOMES = new Set<HandoffReentryOutcome>([
   "no_default_agent",
   "no_eligible_rule",
   "no_match",
+  "agent_handover_locked",
   "provider_unavailable",
 ])
 
@@ -218,6 +220,21 @@ export async function processHandoffReentry(
           messageId: props.messageId,
           outcome: "already_enabled",
           reason: usesExternalAgent ? "external_agent" : undefined,
+          workspaceId: conversation.workspaceId,
+        })
+        return
+      }
+
+      // Agent handover always sets handedOverAt with noAutoResume. Stay with
+      // managers until someone presses «Return to bot» — do not let reentry
+      // (or its external-agent fallback) flip the bot back on.
+      if (currentConversation.handedOverAt) {
+        await completeOutcome({
+          conversationId: conversation.id,
+          contactId: conversation.contactId,
+          messageId: props.messageId,
+          outcome: "agent_handover_locked",
+          reason: "handed_over_at",
           workspaceId: conversation.workspaceId,
         })
         return

@@ -74,7 +74,7 @@ Every pause goes through `conversationService.updateBotEnabled`, which picks the
 - For a conversation reachable through an enabled agent inbox: `resumeAfterHours` (null = `botResumeAt` null, only the button), or `now + N hours`.
 - Otherwise: 24 hours, as before.
 
-An agent handover is the exception: it always passes `noAutoResume`, so the resume time is null whatever `resumeAfterHours` says, and the conversation stays with managers until someone presses «Return to bot». `resumeAfterHours` applies only to pauses that a manager starts by writing in the conversation.
+An agent handover is the exception: it always passes `noAutoResume`, so the resume time is null whatever `resumeAfterHours` says, and the conversation stays with managers until someone presses «Return to bot». While `handedOverAt` is set, `processHandoffReentry` must not re-enable the bot (including the external-agent fallback that otherwise resumes when there is no default `AIAgent`). `resumeAfterHours` applies only to pauses that a manager starts by writing in the conversation.
 
 A paused conversation does not receive agent replies, and interim or final text from a run that is still going is not sent once the bot is off. The run is stopped by the next watch window (at most about 15 s later).
 
