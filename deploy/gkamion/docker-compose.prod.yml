@@ -35,7 +35,7 @@ services:
 
   worker:
     <<: *app
-    image: ghcr.io/blackshaytan/chatbotx-gkamion-worker:f8fb3a02a6a4ba37ccfb618367ec83b4525f4dc0
+    image: ghcr.io/blackshaytan/chatbotx-gkamion-worker:8493513fbd777a0731ac10a45fa32999c155984c
     build:
       context: ../..
       dockerfile: apps/worker/docker/Dockerfile
