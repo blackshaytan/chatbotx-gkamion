@@ -5,6 +5,7 @@ import {
   type LowJobPollChannel,
 } from "@chatbotx.io/worker-config"
 import { logger } from "../../lib/logger"
+import { reconcileOutgoingConfirm } from "./reconcile-outgoing-confirm"
 
 export const pollChannel = async (
   data: LowJobPollChannel["data"],
@@ -23,5 +24,23 @@ export const pollChannel = async (
       { ...data, events: result.events },
       "channel poll enqueued events",
     )
+  }
+  // Even a quiet poll is a chance to confirm / resend ambiguous DROM/ZZAP
+  // failures (Gateway Time-out) that were parked instead of BullMQ-retried.
+  if (result.status === "ok") {
+    try {
+      const confirm = await reconcileOutgoingConfirm(data)
+      if (confirm.checked > 0) {
+        logger.info(
+          { ...data, ...confirm },
+          "channel poll reconciled outgoing confirms",
+        )
+      }
+    } catch (err) {
+      logger.warn(
+        { err, ...data },
+        "channel poll: outgoing-confirm reconcile failed",
+      )
+    }
   }
 }

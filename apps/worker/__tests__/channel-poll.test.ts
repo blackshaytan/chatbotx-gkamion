@@ -5,6 +5,11 @@ const mocks = vi.hoisted(() => ({
   runPoll: vi.fn(),
   lowAdd: vi.fn(async () => undefined),
   integrationAdd: vi.fn(async () => undefined),
+  reconcileOutgoingConfirm: vi.fn(async () => ({
+    checked: 0,
+    delivered: 0,
+    resent: 0,
+  })),
 }))
 
 vi.mock("@chatbotx.io/connections", () => ({
@@ -18,6 +23,10 @@ vi.mock("@chatbotx.io/worker-config", () => ({
   integrationQueue: { add: mocks.integrationAdd },
   LowJobAction: { pollChannel: "pollChannel" },
   lowQueue: { add: mocks.lowAdd },
+}))
+
+vi.mock("../src/low/handlers/reconcile-outgoing-confirm", () => ({
+  reconcileOutgoingConfirm: mocks.reconcileOutgoingConfirm,
 }))
 
 vi.mock("../src/lib/logger", () => ({
@@ -79,6 +88,10 @@ describe("pollChannel", () => {
         integrationIdentifier: "42",
         payload: { a: 1 },
       },
+    })
+    expect(mocks.reconcileOutgoingConfirm).toHaveBeenCalledWith({
+      connectionId: "c1",
+      workspaceId: "w1",
     })
   })
 })

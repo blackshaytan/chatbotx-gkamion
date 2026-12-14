@@ -1,3 +1,5 @@
+export { viewDialog } from "./apis/dialog"
 export { type DromInboundEvent, parseDromEvent } from "./handlers/event"
 export { integration, toDromAuth } from "./integration"
+export { makeDromOutgoingId } from "./lib/ids"
 export type { DromAuthValue, DromConfig, DromCredentialsInput } from "./schema"

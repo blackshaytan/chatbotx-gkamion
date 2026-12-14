@@ -41,13 +41,40 @@ describe("willSendRetry", () => {
     ).toBe(false)
   })
 
-  // Only Messenger and Instagram sends are non-idempotent enough to abandon;
-  // elsewhere the same error is rethrown and retried normally.
+  // Only channels without poll-time confirmation auto-retry NETWORK_ERROR;
+  // WhatsApp (and similar) still rethrow so BullMQ can retry.
   it("keeps retrying the same network error on a channel that is safe to retry", () => {
     expect(
       willSendRetry({
         error: networkError(),
         channel: "whatsapp",
+        willRetryOnThrow: true,
+      }),
+    ).toBe(true)
+  })
+
+  it("suppresses DROM/ZZAP network errors so the next poll can confirm", () => {
+    expect(
+      willSendRetry({
+        error: networkError(),
+        channel: "drom",
+        willRetryOnThrow: true,
+      }),
+    ).toBe(false)
+    expect(
+      willSendRetry({
+        error: networkError(),
+        channel: "zzap",
+        willRetryOnThrow: true,
+      }),
+    ).toBe(false)
+  })
+
+  it("still retries DROM/ZZAP rate limits (provider definitely rejected)", () => {
+    expect(
+      willSendRetry({
+        error: rateLimited(),
+        channel: "zzap",
         willRetryOnThrow: true,
       }),
     ).toBe(true)

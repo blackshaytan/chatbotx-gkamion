@@ -56,8 +56,10 @@ import {
   allIntegrations,
   resolveIntegrationContextFromContactInbox,
 } from "../../services/integrations"
+import { rememberOutgoingConfirm } from "../lib/pending-outgoing-confirm"
 import { resolveSignedMessage } from "../lib/resolve-sender-signature"
 import {
+  isPollConfirmChannel,
   shouldSuppressRetryableChannelError,
   willSendRetry,
 } from "../utils/retry"
@@ -528,6 +530,27 @@ export async function sendMessageToChannel(
       isReconciledSendError ||
       shouldSuppressRetryableChannelError(error, contactInbox.channel)
     ) {
+      // DROM/ZZAP: park the ambiguous failure so the next poll can confirm
+      // delivery (or resend) instead of BullMQ blindly re-dispatching.
+      if (
+        isPollConfirmChannel(contactInbox.channel) &&
+        error instanceof ChannelError &&
+        error.category === ChannelErrorCategory.NETWORK_ERROR &&
+        message?.id &&
+        message.text
+      ) {
+        await rememberOutgoingConfirm({
+          messageId: message.id,
+          createdAt: new Date(message.createdAt).toISOString(),
+          workspaceId: conversation.workspaceId,
+          conversationId: conversation.id,
+          contactInboxId: contactInbox.id,
+          inboxId: contactInbox.inboxId,
+          channel: contactInbox.channel,
+          channelSourceId: contactInbox.sourceId,
+          text: message.text,
+        })
+      }
       return { messageIds: [], sentCount: 0 }
     }
     throw error

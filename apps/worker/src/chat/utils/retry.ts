@@ -1,13 +1,26 @@
 import { channelTypes } from "@chatbotx.io/database/partials"
 import { ChannelError, ChannelErrorCategory } from "@chatbotx.io/sdk"
 
-// messenger/instagram sends (comments, private replies) are non-idempotent —
-// a BullMQ retry after a transient failure re-dispatches the same send and
-// can create a duplicate live reply. Other channels don't share that risk.
+// Non-idempotent sends: a BullMQ retry after a transient / ambiguous failure
+// (timeout, 502/504) can create a duplicate live message. Messenger/Instagram
+// never auto-retry. DROM/ZZAP also never auto-retry on NETWORK_ERROR — the
+// next channel poll reconciles (see `reconcileOutgoingConfirm`) and only
+// resends when the provider history shows the text never landed.
 const NO_QUEUE_RETRY_CHANNELS = new Set<string>([
   channelTypes.enum.messenger,
   channelTypes.enum.instagram,
+  channelTypes.enum.drom,
+  channelTypes.enum.zzap,
 ])
+
+/** Channels whose failed NETWORK_ERROR sends are confirmed on the next poll. */
+export const POLL_CONFIRM_CHANNELS = new Set<string>([
+  channelTypes.enum.drom,
+  channelTypes.enum.zzap,
+])
+
+export const isPollConfirmChannel = (channel: string): boolean =>
+  POLL_CONFIRM_CHANNELS.has(channel)
 
 // Only NETWORK_ERROR leaves the outcome ambiguous (request may or may not
 // have reached the provider). RATE_LIMITED means the provider definitely
