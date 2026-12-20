@@ -39,6 +39,11 @@ vi.mock("@chatbotx.io/redis", async (importOriginal) => ({
   invalidateCacheByTags: mocks.invalidateCacheByTags,
 }))
 
+vi.mock("../src/contact/gkamion-customer-link", () => ({
+  GKAMION_CUSTOMER_ID_FIELD: "gkamion_customer_id",
+  reconcileAfterGkamionCustomerIdWrite: vi.fn(async () => undefined),
+}))
+
 vi.mock("../src/bot-field/service", () => ({
   botFieldService: {
     applyValueOperation: mocks.applyValueOperation,

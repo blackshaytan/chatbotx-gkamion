@@ -20,9 +20,11 @@ import { emitContactCreated } from "@chatbotx.io/events"
 import { distributedLock } from "@chatbotx.io/redis"
 import { createId } from "@chatbotx.io/utils"
 import { BaseService } from "../base.service"
+import { reconcileGkamionCustomerContacts } from "../contact/gkamion-customer-link"
 import { normalizeIdentityPhoneToE164 } from "../contact/phone"
 import { contactService } from "../contact/service"
 import { notFoundException, validationException } from "../errors"
+import { logger } from "../logger"
 import { quotaEnforcementService } from "../quota-enforcement/service"
 import { workspaceService } from "../workspace/service"
 import {
@@ -149,7 +151,7 @@ class ExternalCrmService extends BaseService {
           ) ?? input.customer.phoneNumber)
         : undefined,
     }
-    return await distributedLock.runExclusive({
+    const synced = await distributedLock.runExclusive({
       key: identityLockKey(workspaceId, customer.externalCustomerId),
       timeoutInSeconds: LOCK_TIMEOUT_SECONDS,
       fn: async () => {
@@ -182,6 +184,21 @@ class ExternalCrmService extends BaseService {
             : []
         const matchedIds = [...new Set(matches.map(({ id }) => id))]
         if (matchedIds.length > 1) {
+          const linked = await reconcileGkamionCustomerContacts({
+            workspaceId,
+            externalCustomerId: customer.externalCustomerId,
+            skipLock: true,
+          })
+          if (linked) {
+            const fields = toContactFields(customer)
+            if (Object.keys(fields).length > 0) {
+              await contactService.update(
+                { workspaceId, id: linked.survivorContactId },
+                fields,
+              )
+            }
+            return { contactId: linked.survivorContactId, created: false }
+          }
           throw validationException(
             "customer",
             "Customer details match more than one contact",
@@ -252,6 +269,30 @@ class ExternalCrmService extends BaseService {
         return { contactId: contact.id, created: true }
       },
     })
+    try {
+      const linked = await reconcileGkamionCustomerContacts({
+        workspaceId,
+        externalCustomerId: customer.externalCustomerId,
+      })
+      if (!linked) {
+        return synced
+      }
+      return {
+        contactId: linked.survivorContactId,
+        created:
+          synced.created && linked.survivorContactId === synced.contactId,
+      }
+    } catch (err) {
+      logger.warn(
+        {
+          err,
+          workspaceId,
+          externalCustomerId: customer.externalCustomerId,
+        },
+        "gKamion customer-id merge after sync failed",
+      )
+      return synced
+    }
   }
 
   async recordOrderEvent(input: {

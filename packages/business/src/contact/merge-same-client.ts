@@ -22,9 +22,11 @@ import {
 import { invalidateCacheByTags } from "@chatbotx.io/redis"
 import { logger } from "../logger"
 import {
+  isDialogChannel,
   matchingContacts,
   normalizeEmail,
   phoneCandidates,
+  pickGkamionSurvivor,
   pickSurvivor,
   type SameClientIdentity,
 } from "./merge-same-client-rules"
@@ -81,6 +83,70 @@ const loadIdentityMatches = async (props: {
     phoneNumber: props.phoneNumber,
     email: props.email,
   })
+}
+
+const loadDialogContactIds = async (
+  contactIds: string[],
+): Promise<Set<string>> => {
+  if (contactIds.length === 0) {
+    return new Set()
+  }
+  const inboxes = await db
+    .select({
+      contactId: contactInboxModel.contactId,
+      channel: contactInboxModel.channel,
+    })
+    .from(contactInboxModel)
+    .where(inArray(contactInboxModel.contactId, contactIds))
+  return new Set(
+    inboxes
+      .filter((inbox) => isDialogChannel(inbox.channel))
+      .map((inbox) => inbox.contactId),
+  )
+}
+
+const loadGkamionIdsByContact = async (props: {
+  workspaceId: string
+  contactIds: string[]
+}): Promise<Map<string, Set<string>>> => {
+  const byContact = new Map<string, Set<string>>()
+  if (props.contactIds.length === 0) {
+    return byContact
+  }
+  const rows = await db
+    .select({
+      contactId: externalCustomerIdentityModel.contactId,
+      externalCustomerId: externalCustomerIdentityModel.externalCustomerId,
+    })
+    .from(externalCustomerIdentityModel)
+    .where(
+      and(
+        eq(externalCustomerIdentityModel.workspaceId, props.workspaceId),
+        eq(externalCustomerIdentityModel.provider, "gkamion"),
+        inArray(externalCustomerIdentityModel.contactId, props.contactIds),
+      ),
+    )
+  for (const row of rows) {
+    const ids = byContact.get(row.contactId) ?? new Set<string>()
+    ids.add(row.externalCustomerId)
+    byContact.set(row.contactId, ids)
+  }
+  return byContact
+}
+
+const sharesConflictingGkamionIdentity = (
+  left: Set<string> | undefined,
+  right: Set<string> | undefined,
+): boolean => {
+  if (!(left && right) || left.size === 0 || right.size === 0) {
+    return false
+  }
+  for (const id of left) {
+    if (right.has(id)) {
+      return false
+    }
+  }
+  return true
 }
 
 const dedupeConversationParticipants = async (
@@ -577,11 +643,14 @@ export const findContactForIdentity = async (props: {
 
 /**
  * Folds other cards that share this contact's phone (or, when there is no
- * phone match, its email) into the oldest card. Returns the card that remains.
+ * phone match, its email) into the oldest card. `keepContactId` keeps the
+ * live dialog card when the merge runs in the middle of a chat. Returns the
+ * card that remains.
  */
 export const unifySameClient = async (props: {
   workspaceId: string
   contactId: string
+  keepContactId?: string
 }): Promise<{ survivorContactId: string } | null> => {
   const contact = await contactService.findById({
     workspaceId: props.workspaceId,
@@ -595,20 +664,43 @@ export const unifySameClient = async (props: {
     phoneNumber: contact.phoneNumber,
     email: contact.email,
   })
-  const others = matches.filter((match) => match.id !== contact.id)
+  const candidateIds = [
+    ...new Set([contact.id, ...matches.map((row) => row.id)]),
+  ]
+  const [dialogContactIds, gkamionIds] = await Promise.all([
+    loadDialogContactIds(candidateIds),
+    loadGkamionIdsByContact({
+      workspaceId: props.workspaceId,
+      contactIds: candidateIds,
+    }),
+  ])
+  const currentIds = gkamionIds.get(contact.id)
+  const others = matches.filter((match) => {
+    if (match.id === contact.id) {
+      return false
+    }
+    return !sharesConflictingGkamionIdentity(
+      currentIds,
+      gkamionIds.get(match.id),
+    )
+  })
   if (others.length === 0) {
     return null
   }
-  const survivor = pickSurvivor([
+  const candidates = [
     {
       id: contact.id,
       createdAt: contact.createdAt,
-      phoneNumber: contact.phoneNumber,
-      email: contact.email,
+      hasDialog: dialogContactIds.has(contact.id),
     },
-    ...others,
-  ])
-  for (const match of [contact, ...others]) {
+    ...others.map((match) => ({
+      id: match.id,
+      createdAt: match.createdAt,
+      hasDialog: dialogContactIds.has(match.id),
+    })),
+  ]
+  const survivor = pickGkamionSurvivor(candidates, props.keepContactId)
+  for (const match of candidates) {
     if (match.id === survivor.id) {
       continue
     }

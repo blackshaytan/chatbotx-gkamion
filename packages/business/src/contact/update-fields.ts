@@ -13,6 +13,7 @@ import { normalizeLanguage, normalizeStoredTimezone } from "../contact-locale"
 import { customFieldService } from "../custom-field/service"
 import { emitContactInfoChangeEvents } from "./contact-info-changes"
 import { type ContactAccessScope, contactService } from "./service"
+import { relinkContactIdentity } from "./unify-contact"
 
 const contactInboxIdField = "contactInboxId"
 const clientTimezoneField = "clientTimezone"
@@ -174,6 +175,17 @@ export const updateFieldsAndCustomFields = async (
       workspaceId: ctx.workspaceId,
       contactId: ctx.id,
       changes: customFieldChanges,
+    })
+  }
+
+  if (
+    contactFields.phoneNumber !== undefined ||
+    contactFields.email !== undefined
+  ) {
+    await relinkContactIdentity({
+      workspaceId: ctx.workspaceId,
+      contactId: ctx.id,
+      keepContactId: ctx.id,
     })
   }
 }

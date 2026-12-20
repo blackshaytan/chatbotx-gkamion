@@ -35,6 +35,10 @@ vi.mock("@chatbotx.io/events", () => ({
   emitContactInfoUpdated: mockEmitContactInfoUpdated,
 }))
 
+vi.mock("../src/contact/unify-contact", () => ({
+  relinkContactIdentity: vi.fn(async () => ({ survivorContactId: "c1" })),
+}))
+
 vi.mock("@chatbotx.io/database/schema", () => ({
   contactModel: {
     id: "id",

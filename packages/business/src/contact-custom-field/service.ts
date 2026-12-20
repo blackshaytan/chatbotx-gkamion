@@ -27,6 +27,10 @@ import {
 } from "@chatbotx.io/utils/datetime"
 import { BaseService } from "../base.service"
 import { botFieldService } from "../bot-field/service"
+import {
+  GKAMION_CUSTOMER_ID_FIELD,
+  reconcileAfterGkamionCustomerIdWrite,
+} from "../contact/gkamion-customer-link"
 import { type ContactAccessScope, contactService } from "../contact/service"
 import { customFieldService } from "../custom-field/service"
 import { ChatbotXException, notFoundException } from "../errors"
@@ -694,6 +698,19 @@ class ContactCustomFieldService extends BaseService {
     }
 
     await this.invalidate({ workspaceId, contactId })
+
+    const customerIdChange = changes.find(
+      (change) =>
+        change.customFieldName === GKAMION_CUSTOMER_ID_FIELD &&
+        change.newValue?.trim().length > 0,
+    )
+    if (customerIdChange) {
+      await reconcileAfterGkamionCustomerIdWrite({
+        workspaceId,
+        contactId,
+        customerId: customerIdChange.newValue,
+      })
+    }
   }
 
   async clearByContactId(input: {

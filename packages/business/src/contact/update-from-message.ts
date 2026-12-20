@@ -8,6 +8,7 @@ import {
   extractEmailAddresses,
   stripQuotedEmailReply,
 } from "./extract-contact"
+import { relinkContactIdentity } from "./unify-contact"
 
 export type UpdateContactFromMessageProps = {
   contactId: string
@@ -170,6 +171,12 @@ export const updateContactFromMessage = async (
         email: updates.email ?? current.email,
       })
     }
+
+    await relinkContactIdentity({
+      workspaceId,
+      contactId,
+      keepContactId: contactId,
+    })
   }
 
   return extracted

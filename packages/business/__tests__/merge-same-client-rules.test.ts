@@ -1,8 +1,10 @@
 import { describe, expect, test } from "vitest"
 import {
+  isDialogChannel,
   matchingContacts,
   normalizeEmail,
   phoneCandidates,
+  pickGkamionSurvivor,
   pickSurvivor,
   type SameClientIdentity,
 } from "../src/contact/merge-same-client-rules"
@@ -31,6 +33,42 @@ describe("pickSurvivor", () => {
     expect(
       pickSurvivor([contact("20", at, "+100"), contact("3", at, "+100")]).id,
     ).toBe("3")
+  })
+})
+
+describe("pickGkamionSurvivor", () => {
+  const smtp = {
+    id: "smtp",
+    createdAt: new Date("2026-12-19T00:00:00Z"),
+    hasDialog: false,
+  }
+  const max = {
+    id: "max",
+    createdAt: new Date("2026-12-19T21:41:00Z"),
+    hasDialog: true,
+  }
+
+  test("keeps the dialog card even when the mailbox card is older", () => {
+    expect(pickGkamionSurvivor([smtp, max]).id).toBe("max")
+  })
+
+  test("keeps the current dialog card when it is one of the candidates", () => {
+    const otherMax = {
+      id: "other-max",
+      createdAt: new Date("2026-12-18T00:00:00Z"),
+      hasDialog: true,
+    }
+    expect(pickGkamionSurvivor([smtp, max, otherMax], "max").id).toBe("max")
+  })
+
+  test("ignores a mailbox prefer id when a dialog card exists", () => {
+    expect(pickGkamionSurvivor([smtp, max], "smtp").id).toBe("max")
+  })
+
+  test("treats smtp and api as mailbox channels", () => {
+    expect(isDialogChannel("max")).toBe(true)
+    expect(isDialogChannel("smtp")).toBe(false)
+    expect(isDialogChannel("api")).toBe(false)
   })
 })
 

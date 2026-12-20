@@ -318,6 +318,12 @@ vi.mock("@chatbotx.io/business", () => ({
   buildContext: mockBuildContext,
   resolveTenantSettings: mockresolveTenantSettings,
   updateContactFromMessage: mockUpdateContactFromMessage,
+  findContactForIdentity: vi.fn(async () => null),
+  relinkContactIdentity: vi.fn(
+    async ({ contactId }: { contactId: string }) => ({
+      survivorContactId: contactId,
+    }),
+  ),
   hasOnDemandProfileApi: (channel: string) =>
     CONTACT_PROFILE_NAME_CAPABILITIES[channel]?.onDemand ?? false,
   hasRealAvatar: (avatar: string | null | undefined) =>

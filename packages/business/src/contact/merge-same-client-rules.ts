@@ -62,6 +62,40 @@ export const pickSurvivor = <T extends { id: string; createdAt: Date }>(
   return survivor
 }
 
+export type GkamionSurvivorCandidate = {
+  id: string
+  createdAt: Date
+  hasDialog: boolean
+}
+
+const NON_DIALOG_CHANNELS = new Set(["smtp", "api"])
+
+/** A live chat card, as opposed to an email-only or API-only duplicate. */
+export const isDialogChannel = (channel: string): boolean =>
+  !NON_DIALOG_CHANNELS.has(channel)
+
+/**
+ * Keep the card that is already in a dialog. Prefer the current dialog when it
+ * is one of the candidates, otherwise the oldest dialog card, otherwise the
+ * oldest card. A mailbox-only card must not swallow the live messenger chat.
+ */
+export const pickGkamionSurvivor = <T extends GkamionSurvivorCandidate>(
+  contacts: readonly T[],
+  preferContactId?: string,
+): T => {
+  const preferred = preferContactId
+    ? contacts.find((contact) => contact.id === preferContactId)
+    : undefined
+  if (preferred?.hasDialog) {
+    return preferred
+  }
+  const dialogs = contacts.filter((contact) => contact.hasDialog)
+  if (dialogs.length > 0) {
+    return pickSurvivor(dialogs)
+  }
+  return pickSurvivor(contacts)
+}
+
 /**
  * Phone wins over email. An email match is used only when the phone matches
  * nobody, so two people who share a mailbox but not a phone stay apart.

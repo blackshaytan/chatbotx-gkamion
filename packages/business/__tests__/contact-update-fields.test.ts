@@ -94,6 +94,12 @@ vi.mock("../src/contact/service", () => ({
   },
 }))
 
+vi.mock("../src/contact/unify-contact", () => ({
+  relinkContactIdentity: vi.fn(async () => ({
+    survivorContactId: "contact-1",
+  })),
+}))
+
 vi.mock("@chatbotx.io/database/client", () => ({
   db: {
     transaction: async (cb: (tx: unknown) => unknown) => {

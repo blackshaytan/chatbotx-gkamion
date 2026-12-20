@@ -20,12 +20,12 @@ import {
   publishToWorkspaceParty,
   quotaEnforcementService,
   recordProfileRefreshFailure,
+  relinkContactIdentity,
   resolveTenantSettings,
   syncExistingContactIdentity,
   THREAD_CONTROL_DELIVERY_KEY,
   THREAD_CONTROL_STANDBY_DELIVERY,
   threadControlService,
-  unifySameClient,
   updateContactFromMessage,
   workspaceService,
 } from "@chatbotx.io/business"
@@ -2525,9 +2525,10 @@ const retargetMergedContact = async (props: {
 }) => {
   let unified: { survivorContactId: string } | null
   try {
-    unified = await unifySameClient({
+    unified = await relinkContactIdentity({
       workspaceId: props.inbox.workspaceId,
       contactId: props.matched.contact.id,
+      keepContactId: props.matched.contact.id,
     })
   } catch (error) {
     logger.warn(
