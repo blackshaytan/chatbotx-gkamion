@@ -24,7 +24,7 @@ x-app: &app
 services:
   builder:
     <<: *app
-    image: ghcr.io/blackshaytan/chatbotx-gkamion-builder:dde414813143d2b3fa521c5959dd2891f56c376e
+    image: ghcr.io/blackshaytan/chatbotx-gkamion-builder:07a385aeb1269fd32e0f1d98caf3bc87c7e257e6
     build:
       context: ../..
       dockerfile: apps/builder/docker/Dockerfile
@@ -35,7 +35,7 @@ services:
 
   worker:
     <<: *app
-    image: ghcr.io/blackshaytan/chatbotx-gkamion-worker:8493513fbd777a0731ac10a45fa32999c155984c
+    image: ghcr.io/blackshaytan/chatbotx-gkamion-worker:07a385aeb1269fd32e0f1d98caf3bc87c7e257e6
     build:
       context: ../..
       dockerfile: apps/worker/docker/Dockerfile
