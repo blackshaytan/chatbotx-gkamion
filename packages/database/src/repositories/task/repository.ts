@@ -23,6 +23,7 @@ import {
   workspaceModel,
 } from "../../schema"
 import type { TaskModel, TaskTargetModel } from "../../types"
+import { getCardContext } from "./card-context"
 import {
   buildTaskListWhere,
   TASK_LIST_ORDER_BY,
@@ -84,6 +85,8 @@ const assignmentColumns = {
 }
 
 class TaskRepository {
+  readonly getCardContext = getCardContext
+
   async findWorkspace(props: {
     workspaceId: string
     tx?: DatabaseClient

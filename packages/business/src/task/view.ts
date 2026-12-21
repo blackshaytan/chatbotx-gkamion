@@ -12,6 +12,10 @@ export type TaskView = Omit<TaskModel, "remindedAt" | "overdueNotifiedAt"> & {
   watcherUserIds: string[]
   targets: TaskTargetView[]
   unreadCount?: number
+  commentCount: number
+  rescheduleCount: number
+  initialDueAt: Date | null
+  channel: string | null
 }
 
 /** Ids a member restricted to assigned contacts may see; `null` = unrestricted. */
@@ -83,6 +87,10 @@ export const toTaskView = (
   } = task
   return {
     ...fields,
+    commentCount: 0,
+    rescheduleCount: 0,
+    initialDueAt: task.dueAt,
+    channel: null,
     watcherUserIds: watchers.map((watcher) => watcher.userId),
     targets: toTargetViews(targets, visibility),
   }

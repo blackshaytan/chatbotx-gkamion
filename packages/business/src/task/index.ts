@@ -1,5 +1,6 @@
 export * from "./actor"
 export * from "./permissions"
+export type { QueuePage, TaskQueueInput } from "./queue"
 export * from "./service"
 export * from "./types"
 export * from "./view"

@@ -55,8 +55,9 @@ import {
   canModifyTask,
   taskForbiddenException,
 } from "./permissions"
+import { loadTaskQueue, type QueuePage, type TaskQueueInput } from "./queue"
 import type { TaskAssignee, TaskPatch } from "./types"
-import { type TaskView, toTaskView } from "./view"
+import { type TaskTargetVisibility, type TaskView, toTaskView } from "./view"
 
 export type TaskTargetsInput = {
   contactId?: string
@@ -88,6 +89,7 @@ export type ListTasksInput = {
   priority?: TaskPriority
   due?: TaskDueFilter
   bucket?: TaskBucket
+  q?: string
   assigneeUserId?: string
   assigneeTeamId?: string
   teamMemberUserId?: string
@@ -231,6 +233,39 @@ class TaskService extends BaseService {
       input.viewerUserId,
     )
     return view
+  }
+
+  async queue(input: TaskQueueInput): Promise<QueuePage> {
+    const { workspaceId, bucket, page, perPage, accessScope, viewerUserId } =
+      input
+    if (page !== 1 && !bucket) {
+      throw validationException("page", "Select a queue bucket before paging")
+    }
+    return await db.transaction(
+      async (tx) => {
+        const asOf = input.now ?? new Date()
+        const workspace = await taskRepository.findWorkspace({
+          workspaceId,
+          tx,
+        })
+        const filter = await this.resolveFilter(
+          { ...input, bucket: undefined, status: "open" },
+          tx,
+        )
+        return await loadTaskQueue({
+          asOf,
+          timezone: workspace?.timezone ?? "UTC",
+          filter,
+          bucket,
+          page,
+          perPage,
+          tx,
+          toViews: (rows) =>
+            this.toViews(workspaceId, rows, accessScope, viewerUserId, tx),
+        })
+      },
+      { isolationLevel: "repeatable read", accessMode: "read only" },
+    )
   }
 
   async list(
@@ -793,6 +828,7 @@ class TaskService extends BaseService {
 
   private async resolveFilter(
     input: TaskFilterInput,
+    tx?: DatabaseClient,
   ): Promise<TaskListFilter | null> {
     if (!isValidTaskBucketFilter(input)) {
       throw validationException(
@@ -801,9 +837,16 @@ class TaskService extends BaseService {
       )
     }
     const { workspaceId, bucket, due, now = new Date() } = input
+    const q = input.q?.trim()
+    const scope = input.accessScope
+    if (scope?.hideTargets && (input.conversationId || input.contactId)) {
+      return null
+    }
     let statuses = toStatuses(input.status)
     const filter: TaskListFilter = {
       workspaceId,
+      ...(q && { q, hideTargets: scope?.hideTargets }),
+      restrictToAssignedUserId: scope?.restrictToAssignedUserId,
       priority: input.priority,
       assigneeUserId: input.assigneeUserId,
       assigneeTeamId: input.assigneeTeamId,
@@ -817,8 +860,12 @@ class TaskService extends BaseService {
       const teamIds = await taskRepository.listTeamIdsForUser({
         workspaceId,
         userId: input.teamMemberUserId,
+        tx,
       })
-      if (teamIds.length === 0) {
+      if (
+        !teamIds.length ||
+        (input.assigneeTeamId && !teamIds.includes(input.assigneeTeamId))
+      ) {
         return null
       }
       filter.assigneeTeamIds = teamIds
@@ -848,40 +895,80 @@ class TaskService extends BaseService {
     tasks: TaskWithRelations[],
     accessScope?: TaskAccessScope,
     viewerUserId?: string,
+    tx?: DatabaseClient,
   ): Promise<TaskView[]> {
-    const unreadByThread =
-      viewerUserId && tasks.length > 0
-        ? await internalThreadService.countUnread({
+    if (!tasks.length) {
+      return []
+    }
+    const visibility = await this.targetVisibility(
+      workspaceId,
+      tasks,
+      accessScope,
+      tx,
+    )
+    const views = tasks.map((task) => toTaskView(task, visibility))
+    const threadIds = views.map((view) => view.threadId)
+    const conversationIds = unique(
+      views.flatMap((view) =>
+        view.targets.flatMap((t) =>
+          t.type === "conversation" && t.id ? [t.id] : [],
+        ),
+      ),
+    )
+    const [{ byThread, byConversation }, unread] = await Promise.all([
+      taskRepository.getCardContext({
+        workspaceId,
+        threadIds,
+        conversationIds,
+        tx,
+      }),
+      viewerUserId
+        ? internalThreadService.countUnread({
             workspaceId,
+            threadIds,
             userId: viewerUserId,
-            threadIds: tasks.map((task) => task.threadId),
+            tx,
           })
-        : null
+        : null,
+    ])
+    return views.map((view) => {
+      const stats = byThread.get(view.threadId)
+      const conversationId = view.targets.find(
+        (t) => t.type === "conversation",
+      )?.id
+      return {
+        ...view,
+        ...stats,
+        initialDueAt: stats?.initialDueAt ?? view.dueAt,
+        channel: conversationId
+          ? (byConversation.get(conversationId) ?? null)
+          : null,
+        ...(unread && { unreadCount: unread.get(view.threadId) ?? 0 }),
+      }
+    })
+  }
 
-    const withUnread = (view: TaskView, threadId: string): TaskView =>
-      unreadByThread
-        ? { ...view, unreadCount: unreadByThread.get(threadId) ?? 0 }
-        : view
-
+  private async targetVisibility(
+    workspaceId: string,
+    tasks: TaskWithRelations[],
+    accessScope?: TaskAccessScope,
+    tx?: DatabaseClient,
+  ): Promise<TaskTargetVisibility> {
     if (accessScope?.hideTargets) {
-      const hidden = {
+      return {
         contactIds: new Set<string>(),
         conversationIds: new Set<string>(),
       }
-      return tasks.map((task) =>
-        withUnread(toTaskView(task, hidden), task.threadId),
-      )
     }
     const assignedUserId = accessScope?.restrictToAssignedUserId
     if (!assignedUserId) {
-      return tasks.map((task) =>
-        withUnread(toTaskView(task, null), task.threadId),
-      )
+      return null
     }
     const targets = tasks.flatMap((task) => task.targets)
     const visible = await taskRepository.listVisibleTargetIds({
       workspaceId,
       assignedUserId,
+      tx,
       contactIds: unique(
         targets.flatMap((t) => (t.contactId ? [t.contactId] : [])),
       ),
@@ -889,13 +976,10 @@ class TaskService extends BaseService {
         targets.flatMap((t) => (t.conversationId ? [t.conversationId] : [])),
       ),
     })
-    const visibility = {
+    return {
       contactIds: new Set(visible.contactIds),
       conversationIds: new Set(visible.conversationIds),
     }
-    return tasks.map((task) =>
-      withUnread(toTaskView(task, visibility), task.threadId),
-    )
   }
 
   private async addMentionWatchers(input: {

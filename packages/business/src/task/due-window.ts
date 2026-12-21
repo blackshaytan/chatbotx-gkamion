@@ -18,6 +18,14 @@ const dayStartInZone = (day: string, timezone: string): Date =>
 const shiftDay = (day: string, days: number): string =>
   format(addDays(parseISO(day), days), DAY_FORMAT)
 
+export const tomorrowWindow = (now: Date, timezone: string) => {
+  const today = formatInTimeZone(now, timezone, DAY_FORMAT)
+  return {
+    dueFrom: dayStartInZone(shiftDay(today, 1), timezone),
+    dueBefore: dayStartInZone(shiftDay(today, 2), timezone),
+  }
+}
+
 export const resolveTaskDueWindow = (input: {
   due: TaskDueFilter
   now: Date
@@ -30,13 +38,10 @@ export const resolveTaskDueWindow = (input: {
   if (due === "overdue") {
     return { dueBefore: now, openOnly: true }
   }
-  const today = formatInTimeZone(now, timezone, DAY_FORMAT)
   if (due === "tomorrow") {
-    return {
-      dueFrom: dayStartInZone(shiftDay(today, 1), timezone),
-      dueBefore: dayStartInZone(shiftDay(today, 2), timezone),
-    }
+    return tomorrowWindow(now, timezone)
   }
+  const today = formatInTimeZone(now, timezone, DAY_FORMAT)
   const length = due === "today" ? 1 : 7
   return {
     dueFrom: dayStartInZone(today, timezone),
