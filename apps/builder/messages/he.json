@@ -9355,6 +9355,14 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "views": {
+      "queue": "תור",
+      "list": "רשימה",
+      "noChat": "ללא שיחה",
+      "reschedules": "דחיות",
+      "comments": "תגובות",
+      "back": "חזרה למשימות"
+    },
     "workflow": {
       "reschedule": "שינוי מועד",
       "reason": "סיבה",

@@ -1,11 +1,14 @@
 "use client"
 
 import {
+  TASK_LIMITS,
+  type TaskBucket,
   type TaskPriority,
   taskDueFilters,
   taskPriorities,
 } from "@chatbotx.io/database/partials"
 import { Button } from "@chatbotx.io/ui/components/ui/button"
+import { Input } from "@chatbotx.io/ui/components/ui/input"
 import {
   Select,
   SelectContent,
@@ -16,14 +19,29 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@chatbotx.io/ui/components/ui/tabs"
 import { useQuery } from "@tanstack/react-query"
 import { XIcon } from "lucide-react"
+import { useRouter } from "next/navigation"
 import { useTranslations } from "next-intl"
+import { useEffect, useState } from "react"
+import { useDebounce } from "use-debounce"
+import { useContactAssigneeOptions } from "@/features/users/provider/user-hook"
+import { authClient } from "@/lib/auth/auth-client"
 import { orpc } from "@/lib/orpc/query"
 import {
   taskStatusFilters,
   useTaskSearchParams,
 } from "../hooks/use-task-search-params"
+import type { SessionTask } from "../lib/task-actions"
+import { taskAssigneeValue } from "../lib/task-assignee"
+import {
+  bucketList,
+  inboxHref,
+  type QueuePages,
+  saveTaskPosition,
+  type TaskPosition,
+} from "../lib/task-navigation"
 import { type TaskTab, taskTabs } from "../schema/public"
 import { CreateTaskDialog } from "./create-task-dialog"
+import { TaskQueue } from "./task-queue"
 import { TaskSheet } from "./task-sheet"
 import { TasksTable } from "./tasks-table"
 
@@ -83,10 +101,80 @@ const isTaskDueFilter = (
 export const TasksPage = ({ workspaceId }: TasksPageProps) => {
   const t = useTranslations("tasks")
   const commonT = useTranslations()
+  const router = useRouter()
+  const { data: session } = authClient.useSession()
+  const userId = session?.user.id
   const [
-    { tab, status, priority, due, contactId, conversationId, page, perPage },
+    {
+      view,
+      tab,
+      status,
+      priority,
+      due,
+      bucket,
+      q,
+      assigneeUserId,
+      assigneeTeamId,
+      contactId,
+      conversationId,
+      page,
+      perPage,
+    },
     setSearchParams,
   ] = useTaskSearchParams()
+  const list = view === "list"
+  const [search] = useDebounce(q?.trim() || undefined, 250)
+  const [position, setPosition] = useState<TaskPosition>()
+  const assignees = useContactAssigneeOptions({
+    autoGroup: false,
+    enabled: list,
+  })
+  const filter = {
+    workspaceId,
+    tab,
+    contactId: contactId ?? undefined,
+    conversationId: conversationId ?? undefined,
+  }
+  const filterKey = JSON.stringify(filter)
+
+  useEffect(() => {
+    const saved: TaskPosition | undefined = window.history.state?.taskPosition
+    if (
+      !saved ||
+      saved.workspaceId !== workspaceId ||
+      saved.userId !== userId
+    ) {
+      return
+    }
+    setPosition(saved)
+    window.history.replaceState(
+      { ...window.history.state, taskPosition: undefined },
+      "",
+      window.location.href,
+    )
+    const restore = () => {
+      const element = document.getElementById(`staff-task-${saved.taskId}`)
+      if (!(element && element.getClientRects().length)) {
+        return false
+      }
+      element.scrollIntoView({ block: "center" })
+      return true
+    }
+    if (restore()) {
+      return
+    }
+    const observer = new MutationObserver(() => {
+      if (restore()) {
+        observer.disconnect()
+      }
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    const timeout = setTimeout(() => observer.disconnect(), 8000)
+    return () => {
+      observer.disconnect()
+      clearTimeout(timeout)
+    }
+  }, [workspaceId, userId])
 
   const statusItems = [
     { label: t("filters.any"), value: CLEAR_VALUE },
@@ -109,16 +197,21 @@ export const TasksPage = ({ workspaceId }: TasksPageProps) => {
       value: dueFilter,
     })),
   ]
-  const { data, isPending } = useQuery(
+  const { data, isPending, isError, refetch } = useQuery(
     orpc.tasksAPI.list.queryOptions({
+      enabled: list,
       input: {
-        workspaceId,
-        tab,
-        status,
+        ...filter,
+        status:
+          bucket && (status === "done" || status === "canceled")
+            ? "open"
+            : status,
+        bucket: bucket ?? undefined,
+        q: search,
+        assigneeUserId: assigneeUserId ?? undefined,
+        assigneeTeamId: assigneeTeamId ?? undefined,
         priority: priority ?? undefined,
-        due: due ?? undefined,
-        contactId: contactId ?? undefined,
-        conversationId: conversationId ?? undefined,
+        due: bucket ? undefined : (due ?? undefined),
         page,
         perPage,
       },
@@ -130,7 +223,13 @@ export const TasksPage = ({ workspaceId }: TasksPageProps) => {
       return
     }
 
-    await setSearchParams({ tab: value, page: 1 })
+    setPosition(undefined)
+    await setSearchParams({
+      tab: value,
+      page: 1,
+      assigneeUserId: null,
+      assigneeTeamId: null,
+    })
   }
 
   const handleStatusChange = async (value: unknown) => {
@@ -143,7 +242,11 @@ export const TasksPage = ({ workspaceId }: TasksPageProps) => {
       return
     }
 
-    await setSearchParams({ status: value, page: 1 })
+    await setSearchParams({
+      status: value,
+      page: 1,
+      bucket: value === "done" || value === "canceled" ? null : bucket,
+    })
   }
 
   const handlePriorityChange = async (value: unknown) => {
@@ -161,7 +264,7 @@ export const TasksPage = ({ workspaceId }: TasksPageProps) => {
 
   const handleDueChange = async (value: unknown) => {
     if (value === CLEAR_VALUE) {
-      await setSearchParams({ due: null, page: 1 })
+      await setSearchParams({ due: null, bucket: null, page: 1 })
       return
     }
 
@@ -169,10 +272,11 @@ export const TasksPage = ({ workspaceId }: TasksPageProps) => {
       return
     }
 
-    await setSearchParams({ due: value, page: 1 })
+    await setSearchParams({ due: value, bucket: null, page: 1 })
   }
 
   const handleClearTarget = async () => {
+    setPosition(undefined)
     await setSearchParams({
       contactId: null,
       conversationId: null,
@@ -180,14 +284,65 @@ export const TasksPage = ({ workspaceId }: TasksPageProps) => {
     })
   }
 
-  const handleTaskSelect = async (taskId: string) => {
+  const handleDetails = async (taskId: string) => {
     await setSearchParams({ task: taskId })
   }
+
+  const handleOpen = (
+    task: SessionTask,
+    pages?: QueuePages,
+    active?: TaskBucket,
+  ) => {
+    const href = inboxHref(workspaceId, task.id, task.targets)
+    if (!href) {
+      return handleDetails(task.id)
+    }
+    if (userId) {
+      saveTaskPosition(href, {
+        userId,
+        workspaceId,
+        taskId: task.id,
+        pages,
+        active,
+      })
+    }
+    router.push(href)
+  }
+  const handleAssignee = async (value: unknown) => {
+    if (typeof value !== "string") {
+      return
+    }
+    await setSearchParams({
+      tab: tab === "mine" && value !== CLEAR_VALUE ? "all" : tab,
+      assigneeUserId: value.startsWith("u_") ? value.slice(2) : null,
+      assigneeTeamId: value.startsWith("t_") ? value.slice(2) : null,
+      page: 1,
+    })
+  }
+  const handleView = async (value: unknown) => {
+    if (value !== "queue" && value !== "list") {
+      return
+    }
+    setPosition(undefined)
+    await setSearchParams({ view: value, page: 1 })
+  }
+  const targetFilter = (conversationId || contactId) && (
+    <Button onClick={handleClearTarget} size="sm" variant="outline">
+      {conversationId ? t("fields.conversation") : t("fields.contact")}
+      <XIcon aria-hidden="true" />
+    </Button>
+  )
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="font-bold text-xl">{t("title")}</h1>
+        <Tabs onValueChange={handleView} value={view}>
+          <TabsList>
+            <TabsTrigger value="queue">{t("views.queue")}</TabsTrigger>
+            <TabsTrigger value="list">{t("views.list")}</TabsTrigger>
+          </TabsList>
+        </Tabs>
         <CreateTaskDialog workspaceId={workspaceId} />
       </div>
 
@@ -201,80 +356,137 @@ export const TasksPage = ({ workspaceId }: TasksPageProps) => {
         </TabsList>
       </Tabs>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Select
-          items={statusItems}
-          onValueChange={handleStatusChange}
-          value={status ?? CLEAR_VALUE}
-        >
-          <SelectTrigger aria-label={commonT("fields.status.label")}>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {statusItems.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+      {targetFilter}
+      {list ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              aria-label={commonT("actions.search")}
+              className="w-full sm:max-w-56"
+              maxLength={TASK_LIMITS.maxTitleLength}
+              onChange={(event) =>
+                setSearchParams({ q: event.target.value || null, page: 1 })
+              }
+              placeholder={commonT("actions.search")}
+              type="search"
+              value={q ?? ""}
+            />
+            <Select
+              items={[
+                { label: t("fields.assignee"), value: CLEAR_VALUE },
+                ...assignees,
+              ]}
+              onValueChange={handleAssignee}
+              value={
+                taskAssigneeValue({ assigneeTeamId, assigneeUserId }) ||
+                CLEAR_VALUE
+              }
+            >
+              <SelectTrigger aria-label={t("fields.assignee")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={CLEAR_VALUE}>
+                  {t("fields.assignee")}
+                </SelectItem>
+                {assignees.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select
+              items={statusItems}
+              onValueChange={handleStatusChange}
+              value={status ?? CLEAR_VALUE}
+            >
+              <SelectTrigger aria-label={commonT("fields.status.label")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {statusItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
-        <Select
-          items={priorityItems}
-          onValueChange={handlePriorityChange}
-          value={priority ?? CLEAR_VALUE}
-        >
-          <SelectTrigger aria-label={t("fields.priority")}>
-            <SelectValue placeholder={t("fields.priority")} />
-          </SelectTrigger>
-          <SelectContent>
-            {priorityItems.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+            <Select
+              items={priorityItems}
+              onValueChange={handlePriorityChange}
+              value={priority ?? CLEAR_VALUE}
+            >
+              <SelectTrigger aria-label={t("fields.priority")}>
+                <SelectValue placeholder={t("fields.priority")} />
+              </SelectTrigger>
+              <SelectContent>
+                {priorityItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
-        <Select
-          items={dueItems}
-          onValueChange={handleDueChange}
-          value={due ?? CLEAR_VALUE}
-        >
-          <SelectTrigger aria-label={t("fields.dueAt")}>
-            <SelectValue placeholder={t("fields.dueAt")} />
-          </SelectTrigger>
-          <SelectContent>
-            {dueItems.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+            <Select
+              items={dueItems}
+              onValueChange={handleDueChange}
+              value={due ?? CLEAR_VALUE}
+            >
+              <SelectTrigger aria-label={t("fields.dueAt")}>
+                <SelectValue placeholder={t("fields.dueAt")} />
+              </SelectTrigger>
+              <SelectContent>
+                {dueItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
-        {conversationId || contactId ? (
-          <Button
-            aria-label={
-              conversationId ? t("fields.conversation") : t("fields.contact")
-            }
-            onClick={handleClearTarget}
-            size="sm"
-            variant="outline"
-          >
-            {conversationId ? t("fields.conversation") : t("fields.contact")}
-            <XIcon aria-hidden="true" />
-          </Button>
-        ) : null}
-      </div>
+            {bucket && (
+              <Button
+                onClick={() => setSearchParams({ bucket: null, page: 1 })}
+                size="sm"
+                variant="secondary"
+              >
+                {t("views.queue")} · {t(dueLabelKeyByDue[bucket])}
+                <XIcon aria-hidden="true" />
+              </Button>
+            )}
+          </div>
 
-      <TasksTable
-        isPending={isPending}
-        onTaskSelect={handleTaskSelect}
-        pageCount={data?.pageCount ?? 0}
-        tasks={data?.data ?? []}
-        workspaceId={workspaceId}
-      />
+          {isError ? (
+            <div className="space-y-2" role="alert">
+              <p>{commonT("messages.unknownError")}</p>
+              <Button onClick={() => refetch()}>
+                {commonT("actions.retry")}
+              </Button>
+            </div>
+          ) : (
+            <TasksTable
+              isPending={isPending}
+              onDetails={handleDetails}
+              onTaskSelect={handleOpen}
+              pageCount={data?.pageCount ?? 0}
+              tasks={data?.data ?? []}
+              workspaceId={workspaceId}
+            />
+          )}
+        </>
+      ) : (
+        <TaskQueue
+          filter={filter}
+          key={filterKey}
+          onAll={(group) => setSearchParams(bucketList(tab, group))}
+          onDetails={handleDetails}
+          onOpen={handleOpen}
+          position={position}
+        />
+      )}
       <TaskSheet workspaceId={workspaceId} />
     </div>
   )

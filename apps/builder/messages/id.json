@@ -9355,6 +9355,14 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "views": {
+      "queue": "Antrean",
+      "list": "Daftar",
+      "noChat": "Tanpa percakapan",
+      "reschedules": "Penjadwalan ulang",
+      "comments": "Komentar",
+      "back": "Kembali ke tugas"
+    },
     "workflow": {
       "reschedule": "Jadwalkan ulang",
       "reason": "Alasan",

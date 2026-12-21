@@ -39,7 +39,7 @@ export const ConversationTasksBadge = ({
       nativeButton={false}
       render={
         <Link
-          href={`/space/${workspaceId}/tasks?tab=all&conversationId=${conversationId}`}
+          href={`/space/${workspaceId}/tasks?view=list&tab=all&conversationId=${conversationId}`}
         />
       }
       size="sm"

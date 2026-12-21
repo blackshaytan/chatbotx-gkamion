@@ -9342,6 +9342,14 @@
       "conversation": "Диалог",
       "createdBy": "Создатель"
     },
+    "views": {
+      "queue": "Очередь",
+      "list": "Список",
+      "noChat": "Без диалога",
+      "reschedules": "Переносы",
+      "comments": "Комментарии",
+      "back": "К задачам"
+    },
     "workflow": {
       "reschedule": "Перенести",
       "reason": "Причина",

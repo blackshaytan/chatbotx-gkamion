@@ -9355,6 +9355,14 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "views": {
+      "queue": "Kuyruk",
+      "list": "Liste",
+      "noChat": "Sohbet yok",
+      "reschedules": "Ertelemeler",
+      "comments": "Yorumlar",
+      "back": "Görevlere dön"
+    },
     "workflow": {
       "reschedule": "Yeniden planla",
       "reason": "Neden",

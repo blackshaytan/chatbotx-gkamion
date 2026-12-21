@@ -9355,6 +9355,14 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "views": {
+      "queue": "队列",
+      "list": "列表",
+      "noChat": "无会话",
+      "reschedules": "改期次数",
+      "comments": "评论",
+      "back": "返回任务"
+    },
     "workflow": {
       "reschedule": "改期",
       "reason": "原因",

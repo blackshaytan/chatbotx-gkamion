@@ -9355,6 +9355,14 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "views": {
+      "queue": "Kø",
+      "list": "Liste",
+      "noChat": "Uden samtale",
+      "reschedules": "Flyttede frister",
+      "comments": "Kommentarer",
+      "back": "Tilbage til opgaver"
+    },
     "workflow": {
       "reschedule": "Flyt frist",
       "reason": "Årsag",

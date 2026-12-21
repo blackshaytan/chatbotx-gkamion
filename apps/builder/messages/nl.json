@@ -9355,6 +9355,14 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "views": {
+      "queue": "Wachtrij",
+      "list": "Lijst",
+      "noChat": "Zonder gesprek",
+      "reschedules": "Verplaatsingen",
+      "comments": "Opmerkingen",
+      "back": "Terug naar taken"
+    },
     "workflow": {
       "reschedule": "Verplaatsen",
       "reason": "Reden",

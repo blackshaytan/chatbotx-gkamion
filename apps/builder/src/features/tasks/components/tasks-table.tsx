@@ -5,7 +5,6 @@ import { Button } from "@chatbotx.io/ui/components/ui/button"
 import { useDataTable } from "@chatbotx.io/ui/hooks/use-data-table"
 import type { ColumnDef } from "@tanstack/react-table"
 import { Loader2Icon } from "lucide-react"
-import Link from "next/link"
 import { useTranslations } from "next-intl"
 import { useMemo } from "react"
 import type { z } from "zod"
@@ -22,7 +21,8 @@ type TasksTableProps = {
   workspaceId: string
   tasks: Task[]
   pageCount: number
-  onTaskSelect: (taskId: string) => void
+  onTaskSelect: (task: Task) => void
+  onDetails: (taskId: string) => void
   isPending: boolean
 }
 
@@ -31,6 +31,7 @@ export const TasksTable = ({
   tasks,
   pageCount,
   onTaskSelect,
+  onDetails,
   isPending,
 }: TasksTableProps) => {
   const t = useTranslations("tasks")
@@ -52,8 +53,9 @@ export const TasksTable = ({
         header: t("fields.title"),
         cell: ({ row }) => (
           <Button
-            className="h-auto justify-start p-0 text-start"
-            onClick={() => onTaskSelect(row.original.id)}
+            className="h-auto max-w-72 justify-start whitespace-normal p-0 text-start"
+            id={`staff-task-${row.original.id}`}
+            onClick={() => onTaskSelect(row.original)}
             variant="link"
           >
             <span className="flex items-center gap-2">
@@ -118,18 +120,34 @@ export const TasksTable = ({
           }
 
           return (
-            <Link
-              className="text-primary underline-offset-4 hover:underline"
-              href={`/space/${workspaceId}/inbox?conversationId=${conversationTarget.id}`}
+            <Button
+              className="h-auto p-0"
+              onClick={() => onTaskSelect(row.original)}
+              variant="link"
             >
               {contactTarget.label}
-            </Link>
+            </Button>
           )
         },
         enableSorting: false,
       },
+      {
+        id: "details",
+        header: t("workflow.details"),
+        cell: ({ row }) => (
+          <Button
+            onClick={() => onDetails(row.original.id)}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {t("workflow.details")}
+          </Button>
+        ),
+        enableSorting: false,
+      },
     ],
-    [commonT, onTaskSelect, t, workspaceId],
+    [commonT, onDetails, onTaskSelect, t, workspaceId],
   )
 
   const { table } = useDataTable({

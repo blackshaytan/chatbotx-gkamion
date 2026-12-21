@@ -9355,6 +9355,14 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "views": {
+      "queue": "Hàng đợi",
+      "list": "Danh sách",
+      "noChat": "Không có hội thoại",
+      "reschedules": "Số lần dời hạn",
+      "comments": "Bình luận",
+      "back": "Quay lại công việc"
+    },
     "workflow": {
       "reschedule": "Đổi hạn",
       "reason": "Lý do",

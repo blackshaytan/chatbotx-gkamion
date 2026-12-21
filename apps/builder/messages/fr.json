@@ -9355,6 +9355,14 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "views": {
+      "queue": "File d’attente",
+      "list": "Liste",
+      "noChat": "Sans conversation",
+      "reschedules": "Reports",
+      "comments": "Commentaires",
+      "back": "Retour aux tâches"
+    },
     "workflow": {
       "reschedule": "Reporter",
       "reason": "Motif",

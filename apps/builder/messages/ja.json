@@ -9355,6 +9355,14 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "views": {
+      "queue": "キュー",
+      "list": "一覧",
+      "noChat": "会話なし",
+      "reschedules": "延期回数",
+      "comments": "コメント",
+      "back": "タスクに戻る"
+    },
     "workflow": {
       "reschedule": "期限を変更",
       "reason": "理由",

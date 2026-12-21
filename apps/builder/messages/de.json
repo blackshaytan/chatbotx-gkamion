@@ -9355,6 +9355,14 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "views": {
+      "queue": "Warteschlange",
+      "list": "Liste",
+      "noChat": "Ohne Unterhaltung",
+      "reschedules": "Verschiebungen",
+      "comments": "Kommentare",
+      "back": "Zurück zu Aufgaben"
+    },
     "workflow": {
       "reschedule": "Verschieben",
       "reason": "Grund",

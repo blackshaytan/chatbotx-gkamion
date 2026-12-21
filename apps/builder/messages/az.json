@@ -9355,6 +9355,14 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "views": {
+      "queue": "Növbə",
+      "list": "Siyahı",
+      "noChat": "Dialoq yoxdur",
+      "reschedules": "Təxirəsalmalar",
+      "comments": "Şərhlər",
+      "back": "Tapşırıqlara qayıt"
+    },
     "workflow": {
       "reschedule": "Vaxtı dəyiş",
       "reason": "Səbəb",

@@ -75,7 +75,7 @@ export const ContactTasksSection = ({
                   nativeButton={false}
                   render={
                     <Link
-                      href={`/space/${workspaceId}/tasks?tab=all&task=${task.id}`}
+                      href={`/space/${workspaceId}/tasks?view=list&tab=all&task=${task.id}`}
                     />
                   }
                   variant="link"
@@ -101,7 +101,7 @@ export const ContactTasksSection = ({
         nativeButton={false}
         render={
           <Link
-            href={`/space/${workspaceId}/tasks?tab=all&contactId=${contactId}`}
+            href={`/space/${workspaceId}/tasks?view=list&tab=all&contactId=${contactId}`}
           />
         }
         variant="link"

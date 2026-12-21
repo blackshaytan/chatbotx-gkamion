@@ -9355,6 +9355,14 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "views": {
+      "queue": "Coadă",
+      "list": "Listă",
+      "noChat": "Fără conversație",
+      "reschedules": "Reprogramări",
+      "comments": "Comentarii",
+      "back": "Înapoi la sarcini"
+    },
     "workflow": {
       "reschedule": "Reprogramează",
       "reason": "Motiv",

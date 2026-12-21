@@ -1,6 +1,7 @@
 "use client"
 
 import {
+  taskBuckets,
   taskDueFilters,
   taskStatusValues,
 } from "@chatbotx.io/database/partials"
@@ -18,6 +19,11 @@ export type { TaskTab } from "../schema/public"
 export const useTaskSearchParams = () =>
   useQueryStates(
     {
+      view: parseAsStringLiteral(["queue", "list"]).withDefault("queue"),
+      bucket: parseAsStringLiteral(taskBuckets.options),
+      q: parseAsString,
+      assigneeUserId: parseAsString,
+      assigneeTeamId: parseAsString,
       tab: parseAsStringLiteral(taskTabs.options).withDefault("mine"),
       status: parseAsStringLiteral(taskStatusFilters).withDefault("open"),
       priority: parseAsStringLiteral(["low", "normal", "high", "urgent"]),

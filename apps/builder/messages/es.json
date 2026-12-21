@@ -9355,6 +9355,14 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "views": {
+      "queue": "Cola",
+      "list": "Lista",
+      "noChat": "Sin conversación",
+      "reschedules": "Reprogramaciones",
+      "comments": "Comentarios",
+      "back": "Volver a tareas"
+    },
     "workflow": {
       "reschedule": "Reprogramar",
       "reason": "Motivo",
