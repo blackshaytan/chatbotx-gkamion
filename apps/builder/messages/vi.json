@@ -9355,6 +9355,21 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "workflow": {
+      "reschedule": "Đổi hạn",
+      "reason": "Lý do",
+      "noAnswer": "Không nghe máy",
+      "supplier": "Đang chờ nhà cung cấp",
+      "quote": "Đã gửi báo giá",
+      "contacted": "Đã liên hệ khách hàng",
+      "correct": "Sửa kết quả",
+      "correction": "Đính chính",
+      "reminderPast": "Chọn thời gian nhắc trong tương lai hoặc tắt lời nhắc.",
+      "reminderRemoved": "Lời nhắc liên quan sẽ bị xóa.",
+      "details": "Thêm chi tiết",
+      "min15": "Sau 15 phút",
+      "hour1": "Sau 1 giờ"
+    },
     "flowStep": {
       "variablesHint": "Bạn có thể dùng biến liên hệ",
       "assigneeConversation": "Người được giao cuộc trò chuyện",

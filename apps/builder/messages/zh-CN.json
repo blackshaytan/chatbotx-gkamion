@@ -9355,6 +9355,21 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "workflow": {
+      "reschedule": "改期",
+      "reason": "原因",
+      "noAnswer": "无人接听",
+      "supplier": "等待供应商",
+      "quote": "已发送报价",
+      "contacted": "已联系客户",
+      "correct": "更正结果",
+      "correction": "更正",
+      "reminderPast": "请选择将来的提醒时间或关闭提醒。",
+      "reminderRemoved": "关联的提醒将被移除。",
+      "details": "更多详情",
+      "min15": "15 分钟后",
+      "hour1": "1 小时后"
+    },
     "flowStep": {
       "variablesHint": "可以使用联系人变量",
       "assigneeConversation": "对话负责人",

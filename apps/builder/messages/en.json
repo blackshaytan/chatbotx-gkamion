@@ -9355,6 +9355,21 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "workflow": {
+      "reschedule": "Reschedule",
+      "reason": "Reason",
+      "noAnswer": "No answer",
+      "supplier": "Waiting for supplier",
+      "quote": "Quote sent",
+      "contacted": "Customer contacted",
+      "correct": "Correct result",
+      "correction": "Correction",
+      "reminderPast": "Choose a future reminder or turn it off.",
+      "reminderRemoved": "The linked reminder will be removed.",
+      "details": "More details",
+      "min15": "In 15 min",
+      "hour1": "In 1 hour"
+    },
     "flowStep": {
       "variablesHint": "You can use contact variables",
       "assigneeConversation": "Conversation assignee",

@@ -10,10 +10,10 @@ import { useTranslations } from "next-intl"
 import { useMemo } from "react"
 import type { z } from "zod"
 import type { taskPrivateResource } from "../schema/public"
+import { TaskActions } from "./task-actions"
 import { TaskAssigneeLabel } from "./task-assignee-label"
 import { TaskDueLabel } from "./task-due-label"
 import { TaskPriorityBadge } from "./task-priority-badge"
-import { TaskStatusSelect } from "./task-status-select"
 import { TaskUnreadBadge } from "./task-unread-badge"
 
 type Task = z.infer<typeof taskPrivateResource>
@@ -42,7 +42,7 @@ export const TasksTable = ({
         id: "status",
         header: commonT("fields.status.label"),
         cell: ({ row }) => (
-          <TaskStatusSelect task={row.original} workspaceId={workspaceId} />
+          <TaskActions compact task={row.original} workspaceId={workspaceId} />
         ),
         enableSorting: false,
       },

@@ -9355,6 +9355,21 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "workflow": {
+      "reschedule": "期限を変更",
+      "reason": "理由",
+      "noAnswer": "応答なし",
+      "supplier": "仕入先の回答待ち",
+      "quote": "見積書を送付済み",
+      "contacted": "顧客に連絡済み",
+      "correct": "結果を訂正",
+      "correction": "訂正",
+      "reminderPast": "今後の時刻を指定するか、リマインダーをオフにしてください。",
+      "reminderRemoved": "関連するリマインダーは削除されます。",
+      "details": "詳細",
+      "min15": "15分後",
+      "hour1": "1時間後"
+    },
     "flowStep": {
       "variablesHint": "コンタクト変数を使用できます",
       "assigneeConversation": "会話の担当者",

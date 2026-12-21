@@ -12,6 +12,7 @@ export type TaskView = Omit<TaskModel, "remindedAt" | "overdueNotifiedAt"> & {
   watcherUserIds: string[]
   targets: TaskTargetView[]
   unreadCount?: number
+  viewerInTeam?: boolean
   commentCount: number
   rescheduleCount: number
   initialDueAt: Date | null

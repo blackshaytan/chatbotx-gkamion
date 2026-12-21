@@ -9355,6 +9355,21 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "workflow": {
+      "reschedule": "إعادة الجدولة",
+      "reason": "السبب",
+      "noAnswer": "لا رد",
+      "supplier": "بانتظار المورّد",
+      "quote": "تم إرسال العرض",
+      "contacted": "تم التواصل مع العميل",
+      "correct": "تصحيح النتيجة",
+      "correction": "تصحيح",
+      "reminderPast": "اختر وقتًا لاحقًا للتذكير أو أوقفه.",
+      "reminderRemoved": "سيتم إلغاء التذكير المرتبط.",
+      "details": "تفاصيل إضافية",
+      "min15": "بعد 15 دقيقة",
+      "hour1": "بعد ساعة"
+    },
     "flowStep": {
       "variablesHint": "يمكنك استخدام متغيرات جهة الاتصال",
       "assigneeConversation": "المعيّن للمحادثة",

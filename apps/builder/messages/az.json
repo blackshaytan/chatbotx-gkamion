@@ -9355,6 +9355,21 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "workflow": {
+      "reschedule": "Vaxtı dəyiş",
+      "reason": "Səbəb",
+      "noAnswer": "Cavab yoxdur",
+      "supplier": "Təchizatçını gözləyirik",
+      "quote": "Təklif göndərildi",
+      "contacted": "Müştəri ilə əlaqə saxlanıldı",
+      "correct": "Nəticəni düzəlt",
+      "correction": "Düzəliş",
+      "reminderPast": "Gələcək xatırlatma vaxtı seçin və ya onu söndürün.",
+      "reminderRemoved": "Əlaqəli xatırlatma silinəcək.",
+      "details": "Ətraflı",
+      "min15": "15 dəqiqə sonra",
+      "hour1": "1 saat sonra"
+    },
     "flowStep": {
       "variablesHint": "Əlaqə dəyişənlərindən istifadə edə bilərsiniz",
       "assigneeConversation": "Söhbətə təyin edilmiş şəxs",

@@ -9355,6 +9355,21 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "workflow": {
+      "reschedule": "Reporter",
+      "reason": "Motif",
+      "noAnswer": "Pas de réponse",
+      "supplier": "En attente du fournisseur",
+      "quote": "Offre envoyée",
+      "contacted": "Client contacté",
+      "correct": "Corriger le résultat",
+      "correction": "Correction",
+      "reminderPast": "Choisissez un rappel futur ou désactivez-le.",
+      "reminderRemoved": "Le rappel associé sera supprimé.",
+      "details": "Plus de détails",
+      "min15": "Dans 15 min",
+      "hour1": "Dans 1 heure"
+    },
     "flowStep": {
       "variablesHint": "Vous pouvez utiliser les variables du contact",
       "assigneeConversation": "Responsable de la conversation",

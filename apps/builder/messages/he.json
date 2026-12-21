@@ -9355,6 +9355,21 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "workflow": {
+      "reschedule": "שינוי מועד",
+      "reason": "סיבה",
+      "noAnswer": "אין מענה",
+      "supplier": "ממתינים לספק",
+      "quote": "הצעה נשלחה",
+      "contacted": "נוצר קשר עם הלקוח",
+      "correct": "תיקון תוצאה",
+      "correction": "תיקון",
+      "reminderPast": "בחרו תזכורת עתידית או בטלו אותה.",
+      "reminderRemoved": "התזכורת המקושרת תוסר.",
+      "details": "פרטים נוספים",
+      "min15": "בעוד 15 דקות",
+      "hour1": "בעוד שעה"
+    },
     "flowStep": {
       "variablesHint": "אפשר להשתמש במשתנים של איש הקשר",
       "assigneeConversation": "האחראי על השיחה",

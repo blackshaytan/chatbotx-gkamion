@@ -9355,6 +9355,21 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "workflow": {
+      "reschedule": "Siirrä",
+      "reason": "Syy",
+      "noAnswer": "Ei vastausta",
+      "supplier": "Odotetaan toimittajaa",
+      "quote": "Tarjous lähetetty",
+      "contacted": "Asiakkaaseen otettu yhteyttä",
+      "correct": "Korjaa tulos",
+      "correction": "Korjaus",
+      "reminderPast": "Valitse tuleva muistutusaika tai poista muistutus.",
+      "reminderRemoved": "Liitetty muistutus poistetaan.",
+      "details": "Lisätiedot",
+      "min15": "15 min kuluttua",
+      "hour1": "Tunnin kuluttua"
+    },
     "flowStep": {
       "variablesHint": "Voit käyttää yhteyshenkilön muuttujia",
       "assigneeConversation": "Keskustelun vastuuhenkilö",

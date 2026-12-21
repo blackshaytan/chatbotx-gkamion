@@ -9355,6 +9355,21 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "workflow": {
+      "reschedule": "Flyt frist",
+      "reason": "Årsag",
+      "noAnswer": "Intet svar",
+      "supplier": "Venter på leverandør",
+      "quote": "Tilbud sendt",
+      "contacted": "Kunde kontaktet",
+      "correct": "Ret resultat",
+      "correction": "Rettelse",
+      "reminderPast": "Vælg en fremtidig påmindelse eller slå den fra.",
+      "reminderRemoved": "Den tilknyttede påmindelse fjernes.",
+      "details": "Flere detaljer",
+      "min15": "Om 15 min.",
+      "hour1": "Om 1 time"
+    },
     "flowStep": {
       "variablesHint": "Du kan bruge kontaktvariabler",
       "assigneeConversation": "Samtalens ansvarlige",

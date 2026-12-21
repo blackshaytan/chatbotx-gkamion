@@ -1,7 +1,9 @@
 import "@/features/notifications/lib/notification-realtime"
 import {
   canDeleteTask,
+  canModifyTask,
   type TaskActor,
+  type TaskView,
   taskService,
 } from "@chatbotx.io/business"
 import { zodBigintAsString } from "@chatbotx.io/utils"
@@ -52,12 +54,21 @@ import {
 
 const tags = ["Tasks"]
 
-const withCanDelete = <T extends { createdByUserId: string | null }>(
-  task: T,
+const withTaskPermissions = (
+  { viewerInTeam, ...task }: TaskView & { url: string },
   actor: TaskActor,
 ) => ({
   ...task,
   canDelete: canDeleteTask({ actor, task }),
+  canModify: canModifyTask({
+    actor,
+    task,
+    assigneeTeamMemberIds:
+      viewerInTeam && actor.kind === "user" ? [actor.userId] : [],
+  }),
+  canTake: Boolean(
+    viewerInTeam && (task.status === "todo" || task.status === "in_progress"),
+  ),
 })
 
 const privateListFields = {
@@ -237,7 +248,7 @@ export const tasksAuthenticatedAPI = {
       const data = await withTaskUrls(workspaceId, page.data)
       return {
         ...page,
-        data: data.map((task) => withCanDelete(task, actor)),
+        data: data.map((task) => withTaskPermissions(task, actor)),
       }
     }),
 
@@ -291,7 +302,7 @@ export const tasksAuthenticatedAPI = {
         ...queue,
         groups: queue.groups.map((group) => ({
           ...group,
-          data: group.data.map((task) => withCanDelete(task, actor)),
+          data: group.data.map((task) => withTaskPermissions(task, actor)),
         })),
       }
     }),
@@ -316,7 +327,7 @@ export const tasksAuthenticatedAPI = {
           viewerUserId: context.user.id,
         }),
       )
-      return withCanDelete(task, actor)
+      return withTaskPermissions(task, actor)
     }),
 
   create: authorizedAPI

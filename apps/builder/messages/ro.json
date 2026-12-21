@@ -9355,6 +9355,21 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "workflow": {
+      "reschedule": "Reprogramează",
+      "reason": "Motiv",
+      "noAnswer": "Nu a răspuns",
+      "supplier": "În așteptarea furnizorului",
+      "quote": "Ofertă trimisă",
+      "contacted": "Client contactat",
+      "correct": "Corectează rezultatul",
+      "correction": "Corectură",
+      "reminderPast": "Alege o oră viitoare sau dezactivează mementoul.",
+      "reminderRemoved": "Mementoul asociat va fi eliminat.",
+      "details": "Mai multe detalii",
+      "min15": "Peste 15 min",
+      "hour1": "Peste 1 oră"
+    },
     "flowStep": {
       "variablesHint": "Poți folosi variabilele contactului",
       "assigneeConversation": "Responsabilul conversației",

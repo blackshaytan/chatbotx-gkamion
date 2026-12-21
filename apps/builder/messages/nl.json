@@ -9355,6 +9355,21 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "workflow": {
+      "reschedule": "Verplaatsen",
+      "reason": "Reden",
+      "noAnswer": "Geen gehoor",
+      "supplier": "Wachten op leverancier",
+      "quote": "Offerte verzonden",
+      "contacted": "Klant benaderd",
+      "correct": "Resultaat corrigeren",
+      "correction": "Correctie",
+      "reminderPast": "Kies een toekomstig tijdstip of schakel de herinnering uit.",
+      "reminderRemoved": "De gekoppelde herinnering wordt verwijderd.",
+      "details": "Meer details",
+      "min15": "Over 15 min",
+      "hour1": "Over 1 uur"
+    },
     "flowStep": {
       "variablesHint": "Je kunt contactvariabelen gebruiken",
       "assigneeConversation": "Toegewezen aan het gesprek",

@@ -318,6 +318,8 @@ export const taskCommentPublicResource = z.object({
 })
 
 export const taskPrivateResource = taskPublicResource.extend({
+  canModify: z.boolean(),
+  canTake: z.boolean(),
   unreadCount: z
     .number()
     .int()

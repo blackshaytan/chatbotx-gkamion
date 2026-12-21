@@ -9355,6 +9355,21 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "workflow": {
+      "reschedule": "Jadwalkan ulang",
+      "reason": "Alasan",
+      "noAnswer": "Tidak dijawab",
+      "supplier": "Menunggu pemasok",
+      "quote": "Penawaran dikirim",
+      "contacted": "Pelanggan dihubungi",
+      "correct": "Perbaiki hasil",
+      "correction": "Koreksi",
+      "reminderPast": "Pilih waktu pengingat mendatang atau nonaktifkan.",
+      "reminderRemoved": "Pengingat terkait akan dihapus.",
+      "details": "Detail lainnya",
+      "min15": "Dalam 15 menit",
+      "hour1": "Dalam 1 jam"
+    },
     "flowStep": {
       "variablesHint": "Anda dapat menggunakan variabel kontak",
       "assigneeConversation": "Penanggung jawab percakapan",

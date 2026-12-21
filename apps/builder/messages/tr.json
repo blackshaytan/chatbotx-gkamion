@@ -9355,6 +9355,21 @@
       "conversation": "Conversation",
       "createdBy": "Created by"
     },
+    "workflow": {
+      "reschedule": "Yeniden planla",
+      "reason": "Neden",
+      "noAnswer": "Yanıt yok",
+      "supplier": "Tedarikçi bekleniyor",
+      "quote": "Teklif gönderildi",
+      "contacted": "Müşteriyle iletişime geçildi",
+      "correct": "Sonucu düzelt",
+      "correction": "Düzeltme",
+      "reminderPast": "İleri bir hatırlatma zamanı seçin veya kapatın.",
+      "reminderRemoved": "Bağlı hatırlatma kaldırılacak.",
+      "details": "Daha fazla ayrıntı",
+      "min15": "15 dakika sonra",
+      "hour1": "1 saat sonra"
+    },
     "flowStep": {
       "variablesHint": "Kişi değişkenlerini kullanabilirsiniz",
       "assigneeConversation": "Görüşmenin atanan kişisi",

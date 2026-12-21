@@ -7,24 +7,28 @@ import {
   taskPriorities,
   taskStatusValues,
 } from "@chatbotx.io/database/partials"
+import { Button } from "@chatbotx.io/ui/components/ui/button"
 import { Separator } from "@chatbotx.io/ui/components/ui/separator"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { isValid } from "date-fns"
 import { useFormatter, useTranslations } from "next-intl"
-import { useEffect, useMemo, useRef } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
   useInboxTeams,
   useWorkspaceMembers,
 } from "@/features/users/provider/user-hook"
+import { authClient } from "@/lib/auth/auth-client"
 import { orpc } from "@/lib/orpc/query"
 import { PUBLIC_LIST_MAX_PER_PAGE } from "@/lib/public-api/list"
 import { useInvalidateTasks } from "../hooks/use-invalidate-tasks"
 import { extractApiErrorMessage } from "../lib/extract-api-error-message"
+import type { SessionTask } from "../lib/task-actions"
 import { CommentComposer } from "./comment-composer"
 import { CommentItem } from "./comment-item"
+import { TaskCompleteDialog } from "./task-complete-dialog"
 
 type TaskFeedProps = {
-  taskId: string
+  task: SessionTask
   workspaceId: string
 }
 
@@ -57,7 +61,13 @@ const isTaskStatus = (value: string): value is TaskStatus =>
 const isTaskPriority = (value: string): value is TaskPriority =>
   taskPriorities.options.some((priority) => priority === value)
 
-export const TaskFeed = ({ taskId, workspaceId }: TaskFeedProps) => {
+export const TaskFeed = ({ task, workspaceId }: TaskFeedProps) => {
+  const taskId = task.id
+  const { data: session } = authClient.useSession()
+  const [correction, setCorrection] = useState<{
+    messageId: string
+    text: string
+  } | null>(null)
   const t = useTranslations("tasks")
   const commonT = useTranslations()
   const formatter = useFormatter()
@@ -171,10 +181,12 @@ export const TaskFeed = ({ taskId, workspaceId }: TaskFeedProps) => {
                   {item.kind === "system" && event ? (
                     <div className="space-y-1 text-sm">
                       <p className="text-muted-foreground">
-                        {t(systemEventKeyByType[event.type], {
-                          from: resolveEventValue(event.from),
-                          to: resolveEventValue(event.to),
-                        })}
+                        {event.correctionOf
+                          ? t("workflow.correction")
+                          : t(systemEventKeyByType[event.type], {
+                              from: resolveEventValue(event.from),
+                              to: resolveEventValue(event.to),
+                            })}
                       </p>
                       {item.text ? (
                         <>
@@ -188,6 +200,24 @@ export const TaskFeed = ({ taskId, workspaceId }: TaskFeedProps) => {
                               timeStyle: "short",
                             })}
                           </p>
+                          {task.canModify &&
+                            event.type === "result" &&
+                            item.authorUserId === session?.user.id && (
+                              <Button
+                                className="h-auto p-0"
+                                onClick={() =>
+                                  setCorrection({
+                                    messageId: item.id,
+                                    text: item.text ?? "",
+                                  })
+                                }
+                                size="sm"
+                                type="button"
+                                variant="link"
+                              >
+                                {t("workflow.correct")}
+                              </Button>
+                            )}
                         </>
                       ) : null}
                     </div>
@@ -205,6 +235,15 @@ export const TaskFeed = ({ taskId, workspaceId }: TaskFeedProps) => {
           : null}
       </div>
       <CommentComposer taskId={taskId} workspaceId={workspaceId} />
+      {correction && (
+        <TaskCompleteDialog
+          correction={correction}
+          onClose={() => setCorrection(null)}
+          taskId={taskId}
+          title={task.title}
+          workspaceId={workspaceId}
+        />
+      )}
     </section>
   )
 }

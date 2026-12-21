@@ -120,6 +120,18 @@ vi.mock("@chatbotx.io/business", () => ({
   resolveTenantSettings,
   onNotificationsCreated: vi.fn(),
   sendToWorkspaceMember: vi.fn(),
+  canModifyTask: ({
+    actor,
+    task,
+    assigneeTeamMemberIds,
+  }: {
+    actor: { userId: string }
+    task: { createdByUserId: string | null; assigneeUserId: string | null }
+    assigneeTeamMemberIds: string[]
+  }) =>
+    task.createdByUserId === actor.userId ||
+    task.assigneeUserId === actor.userId ||
+    assigneeTeamMemberIds.includes(actor.userId),
   canDeleteTask: ({
     actor,
     task,
@@ -440,6 +452,28 @@ describe("handlers", () => {
       id: "t-1",
     })) as { canDelete: boolean }
     expect(task.canDelete).toBe(false)
+    expect(task).toMatchObject({ canModify: false, canTake: false })
+  })
+
+  test("a team member can take an open task but not a closed task", async () => {
+    for (const status of ["todo", "done"]) {
+      taskService.get.mockResolvedValue({
+        id: "t-1",
+        workspaceId: "ws-1",
+        assigneeTeamId: "team",
+        viewerInTeam: true,
+        status,
+      })
+      const task = await call("GET", "/workspaces/{workspaceId}/tasks/{id}", {
+        workspaceId: "ws-1",
+        id: "t-1",
+      })
+      expect(task).toMatchObject({
+        canModify: true,
+        canTake: status === "todo",
+      })
+      expect(task).not.toHaveProperty("viewerInTeam")
+    }
   })
 
   test("take assigns to the signed-in member and publishes realtime", async () => {

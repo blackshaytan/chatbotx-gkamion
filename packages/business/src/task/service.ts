@@ -1019,7 +1019,7 @@ class TaskService extends BaseService {
         ),
       ),
     )
-    const [{ byThread, byConversation }, unread] = await Promise.all([
+    const [{ byThread, byConversation }, unread, teamIds] = await Promise.all([
       taskRepository.getCardContext({
         workspaceId,
         threadIds,
@@ -1034,7 +1034,15 @@ class TaskService extends BaseService {
             tx,
           })
         : null,
+      viewerUserId && views.some((task) => task.assigneeTeamId)
+        ? taskRepository.listTeamIdsForUser({
+            workspaceId,
+            userId: viewerUserId,
+            tx,
+          })
+        : [],
     ])
+    const viewerTeams = new Set(teamIds)
     return views.map((view) => {
       const stats = byThread.get(view.threadId)
       const conversationId = view.targets.find(
@@ -1048,6 +1056,11 @@ class TaskService extends BaseService {
           ? (byConversation.get(conversationId) ?? null)
           : null,
         ...(unread && { unreadCount: unread.get(view.threadId) ?? 0 }),
+        ...(viewerUserId && {
+          viewerInTeam: Boolean(
+            view.assigneeTeamId && viewerTeams.has(view.assigneeTeamId),
+          ),
+        }),
       }
     })
   }
