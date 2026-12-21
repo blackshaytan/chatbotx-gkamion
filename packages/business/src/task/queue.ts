@@ -13,6 +13,7 @@ export type TaskQueueInput = Omit<
   ListTasksInput,
   "status" | "due" | "q" | "priority"
 > & {
+  asOf?: string
   viewerUserId?: string
 }
 

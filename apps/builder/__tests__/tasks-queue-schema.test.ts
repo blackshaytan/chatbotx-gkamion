@@ -50,4 +50,22 @@ describe("tasks queue public request schemas", () => {
       }),
     ).toMatchObject({ bucket: "overdue", page: 2, perPage: 50 })
   })
+
+  test("only subsequent pages accept an ISO deadline reference", () => {
+    const utc = "2026-10-23T12:00:00Z"
+    const next = { bucket: "today", page: 2 }
+    expect(() => queueTasksPublicRequest.parse({ asOf: utc })).toThrow()
+    expect(() =>
+      queueTasksPublicRequest.parse({ ...next, page: 1, asOf: utc }),
+    ).toThrow()
+    expect(() =>
+      queueTasksPublicRequest.parse({ ...next, asOf: "invalid" }),
+    ).toThrow()
+    for (const asOf of [utc, "2026-10-23T15:00:00+03:00"]) {
+      expect(queueTasksPublicRequest.parse({ ...next, asOf })).toMatchObject({
+        ...next,
+        asOf,
+      })
+    }
+  })
 })

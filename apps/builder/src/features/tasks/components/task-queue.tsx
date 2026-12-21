@@ -84,6 +84,7 @@ export const TaskQueue = ({
         {data.groups.map((group) => (
           <TaskQueueColumn
             active={active === group.bucket}
+            asOf={data.asOf.toISOString()}
             filter={filter}
             group={group}
             key={group.bucket}

@@ -259,9 +259,13 @@ class TaskService extends BaseService {
     if (page !== 1 && !bucket) {
       throw validationException("page", "Select a queue bucket before paging")
     }
+    const reference = input.asOf ? new Date(input.asOf) : undefined
+    if (reference && (page <= 1 || Number.isNaN(reference.getTime()))) {
+      throw validationException("asOf", "Invalid queue page reference time")
+    }
     return await db.transaction(
       async (tx) => {
-        const asOf = input.now ?? new Date()
+        const asOf = reference ?? input.now ?? new Date()
         const workspace = await taskRepository.findWorkspace({
           workspaceId,
           tx,

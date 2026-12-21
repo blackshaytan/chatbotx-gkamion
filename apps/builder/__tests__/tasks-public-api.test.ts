@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest"
 import {
   completeTaskPublicRequest,
   correctTaskResultRequest,
+  queueTasksPublicRequest,
   updateTaskPublicRequest,
 } from "@/features/tasks/schema/public"
 
@@ -195,6 +196,27 @@ describe("registered operations", () => {
 })
 
 describe("handlers", () => {
+  test("queue forwards the first page time when loading another page", async () => {
+    const asOf = "2026-10-23T23:50:00.000Z"
+    const input = queueTasksPublicRequest.parse({
+      bucket: "today",
+      page: "2",
+      asOf,
+    })
+    taskService.queue.mockResolvedValueOnce({
+      asOf: new Date(asOf),
+      groups: [],
+    })
+    await call("GET", "/v1/tasks/queue", input)
+    expect(taskService.queue).toHaveBeenCalledWith({
+      workspaceId: "ws-1",
+      bucket: "today",
+      page: 2,
+      perPage: 50,
+      asOf,
+    })
+  })
+
   test("queue forwards filter, attaches task urls with single tenant settings call, and excludes session fields", async () => {
     taskService.queue.mockResolvedValue({
       asOf: new Date(),

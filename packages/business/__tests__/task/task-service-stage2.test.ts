@@ -566,6 +566,35 @@ describe("taskService.queue", () => {
     )
   })
 
+  test("preserves asOf and both filter boundaries on second page of today after midnight", async () => {
+    repo.task.findWorkspace.mockResolvedValue({ ownerId: "1", timezone: "UTC" })
+    repo.task.list.mockResolvedValue({ rows: [storedTask()], total: 55 })
+
+    const asOf = "2026-10-23T23:50:00.000Z"
+    const now = new Date("2026-10-24T00:15:00.000Z")
+    const page = await taskService.queue({
+      workspaceId: "ws-1",
+      bucket: "today",
+      page: 2,
+      perPage: 50,
+      asOf,
+      now,
+    })
+
+    expect(page.asOf).toEqual(new Date(asOf))
+    expect(repo.task.list).toHaveBeenCalledWith(
+      expect.objectContaining({
+        filter: expect.objectContaining({
+          dueFrom: page.asOf,
+          dueBefore: page.tomorrowStart,
+        }),
+        limit: 50,
+        offset: 50,
+        tx: "tx",
+      }),
+    )
+  })
+
   test("batches getCardContext across tasks, excludes hidden conversations, and handles card without targets", async () => {
     repo.task.findWorkspace.mockResolvedValue({ ownerId: "1", timezone: "UTC" })
     const initialDueAt = new Date("2026-10-20T10:00:00Z")

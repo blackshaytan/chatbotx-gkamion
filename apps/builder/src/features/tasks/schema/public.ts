@@ -243,11 +243,24 @@ export const countTasksPublicRequest = z
 export const queueTasksPublicRequest = withPublicPaging(
   z
     .object(taskFilterFields)
-    .omit({ q: true, due: true, status: true, priority: true }),
-).refine(({ page, bucket }) => page === 1 || Boolean(bucket), {
-  path: ["page"],
-  message: "Select a queue bucket before paging.",
-})
+    .omit({ q: true, due: true, status: true, priority: true })
+    .extend({
+      asOf: z.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          "For pages after the first, reuse the ISO timestamp from `tasks.queue` to keep deadline boundaries fixed.",
+        ),
+    }),
+)
+  .refine(({ page, bucket }) => page === 1 || Boolean(bucket), {
+    path: ["page"],
+    message: "Select a queue bucket before paging.",
+  })
+  .refine(({ page, asOf }) => !asOf || page > 1, {
+    path: ["asOf"],
+    message: "Only subsequent pages can specify the deadline reference time.",
+  })
 
 export const countTasksResponse = z.object({ total: z.number().int() })
 

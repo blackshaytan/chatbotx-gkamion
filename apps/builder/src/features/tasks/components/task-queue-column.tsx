@@ -11,6 +11,7 @@ import { bucketColor, bucketLabel } from "./task-due-label"
 import { TaskQueueCard } from "./task-queue-card"
 
 type Props = {
+  asOf: string
   filter: QueueFilter
   group: Queue["groups"][number]
   timezone: string
@@ -23,6 +24,7 @@ type Props = {
 }
 
 export const TaskQueueColumn = ({
+  asOf,
   filter,
   group,
   timezone,
@@ -40,7 +42,7 @@ export const TaskQueueColumn = ({
   const extra = useQueries({
     queries: Array.from({ length: Math.max(0, loaded - 1) }, (_, i) =>
       orpc.tasksAPI.queue.queryOptions({
-        input: { ...filter, bucket, page: i + 2, perPage: 50 },
+        input: { ...filter, asOf, bucket, page: i + 2, perPage: 50 },
         staleTime: 0,
         refetchOnWindowFocus: false,
       }),
