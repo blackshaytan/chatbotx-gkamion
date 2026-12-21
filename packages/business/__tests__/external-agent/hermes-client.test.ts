@@ -141,8 +141,50 @@ describe("hermes client requests", () => {
 
     const run = await client.getRun("run-1")
 
-    expect(run).toEqual({ status: "failed", output: null, error: "boom" })
+    expect(run).toEqual({
+      status: "failed",
+      output: null,
+      error: "boom",
+      turn_exit_reason: null,
+    })
     expect(readRequest(fetchImpl).url).toBe("http://hermes.test/v1/runs/run-1")
+  })
+
+  test("getRun preserves turn_exit_reason", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      jsonResponse({
+        run_id: "run-1",
+        status: "failed",
+        output: "Готовый ответ",
+        error: null,
+        turn_exit_reason: "max_iterations_reached(60/60)",
+      }),
+    )
+    const client = createClient(fetchImpl)
+
+    const run = await client.getRun("run-1")
+
+    expect(run).toEqual({
+      status: "failed",
+      output: "Готовый ответ",
+      error: null,
+      turn_exit_reason: "max_iterations_reached(60/60)",
+    })
+  })
+
+  test("getRun maps a non-string turn_exit_reason to null", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      jsonResponse({
+        run_id: "run-1",
+        status: "failed",
+        turn_exit_reason: 42,
+      }),
+    )
+    const client = createClient(fetchImpl)
+
+    const run = await client.getRun("run-1")
+
+    expect(run.turn_exit_reason).toBeNull()
   })
 
   test("steer returns accepted false on 409 and true on 2xx", async () => {
