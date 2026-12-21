@@ -1,3 +1,11 @@
+/** A real session or a server-resolved delegation, never a request body. */
+export type TaskPrincipal = {
+  workspaceId: string
+  userId: string
+  tokenId: string | null
+  support: boolean
+}
+
 /** Who performs a task or feed action. API tokens and flows act with workspace authority. */
 export type TaskActor =
   | {
