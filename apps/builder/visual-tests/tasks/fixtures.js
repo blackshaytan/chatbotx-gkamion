@@ -2,12 +2,13 @@
 const user = { id: "1", name: "Анна Соколова" }
 const members = [{ userId: user.id, user }]
 const options = [{ value: "u_1", label: user.name }]
+const memberGroups = [{ heading: "Менеджеры", options }]
 export const authClient = { useSession: () => ({ data: { user } }) }
 export const useWorkspaceId = () => "1"
 export const useWorkspaceMembers = () => ({ data: members })
 export const useInboxTeams = () => ({ data: [] })
 export const useContactAssigneeOptions = () => options
-export const useContactAssigneeMultiSelectOptions = () => options
+export const useContactAssigneeMultiSelectOptions = () => memberGroups
 export const useSearchParams = () => new URLSearchParams(location.search)
 export const usePathname = () => location.pathname
 export const useRouter = () => ({
