@@ -59,6 +59,7 @@ const priorityLabelKeyByPriority = {
 const dueLabelKeyByDue = {
   overdue: "due.overdue",
   today: "due.today",
+  tomorrow: "due.tomorrow",
   week: "due.week",
   none: "due.none",
 } as const satisfies Record<(typeof taskDueFilters.options)[number], string>

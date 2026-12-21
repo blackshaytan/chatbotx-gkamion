@@ -1,7 +1,9 @@
 import { type DatabaseClient, db } from "@chatbotx.io/database/client"
 import {
+  isValidTaskBucketFilter,
   OPEN_TASK_STATUSES,
   TASK_LIMITS,
+  type TaskBucket,
   type TaskDueFilter,
   type TaskPriority,
   type TaskStatus,
@@ -40,7 +42,7 @@ import {
   buildTaskUpdateSet,
   encodeAssignee,
 } from "./changes"
-import { resolveTaskDueWindow } from "./due-window"
+import { queueWindow, resolveTaskDueWindow } from "./due-window"
 import {
   buildNotifyEventsFromChanges,
   expandMentionUserIds,
@@ -85,6 +87,7 @@ export type ListTasksInput = {
   status?: TaskStatus | "open"
   priority?: TaskPriority
   due?: TaskDueFilter
+  bucket?: TaskBucket
   assigneeUserId?: string
   assigneeTeamId?: string
   teamMemberUserId?: string
@@ -791,7 +794,13 @@ class TaskService extends BaseService {
   private async resolveFilter(
     input: TaskFilterInput,
   ): Promise<TaskListFilter | null> {
-    const { workspaceId, now = new Date() } = input
+    if (!isValidTaskBucketFilter(input)) {
+      throw validationException(
+        "bucket",
+        "A queue bucket cannot be combined with a due filter or closed status.",
+      )
+    }
+    const { workspaceId, bucket, due, now = new Date() } = input
     let statuses = toStatuses(input.status)
     const filter: TaskListFilter = {
       workspaceId,
@@ -815,13 +824,13 @@ class TaskService extends BaseService {
       filter.assigneeTeamIds = teamIds
     }
 
-    if (input.due) {
+    const dueFilter = bucket ?? due
+    if (dueFilter) {
       const workspace = await taskRepository.findWorkspace({ workspaceId })
-      const { openOnly, ...window } = resolveTaskDueWindow({
-        due: input.due,
-        now,
-        timezone: workspace?.timezone ?? "UTC",
-      })
+      const timezone = workspace?.timezone ?? "UTC"
+      const { openOnly, ...window } = bucket
+        ? queueWindow(bucket, now, timezone)
+        : resolveTaskDueWindow({ due: dueFilter, now, timezone })
       Object.assign(filter, window)
       if (openOnly) {
         statuses = (statuses ?? [...OPEN_TASK_STATUSES]).filter(isOpenStatus)

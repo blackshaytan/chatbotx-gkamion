@@ -9339,6 +9339,7 @@
     "due": {
       "overdue": "Overdue",
       "today": "Today",
+      "tomorrow": "Morgen",
       "week": "This week",
       "none": "No due date"
     },

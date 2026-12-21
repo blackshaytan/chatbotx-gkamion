@@ -61,9 +61,10 @@ const privateListFields = {
   tab: taskTabs.default("all"),
 }
 
-const listTasksPrivateRequest = listTasksPublicRequest.extend(privateListFields)
+const listTasksPrivateRequest =
+  listTasksPublicRequest.safeExtend(privateListFields)
 const countTasksPrivateRequest =
-  countTasksPublicRequest.extend(privateListFields)
+  countTasksPublicRequest.safeExtend(privateListFields)
 
 const sessionAccessScope = (context: {
   user: { id: string }

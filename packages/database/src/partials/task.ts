@@ -46,8 +46,28 @@ export const internalMessageKindValues = ["comment", "system"] as const
 export const internalMessageKinds = z.enum(internalMessageKindValues)
 export type InternalMessageKind = z.infer<typeof internalMessageKinds>
 
-export const taskDueFilters = z.enum(["overdue", "today", "week", "none"])
+export const taskDueFilters = z.enum([
+  "overdue",
+  "today",
+  "tomorrow",
+  "week",
+  "none",
+])
 export type TaskDueFilter = z.infer<typeof taskDueFilters>
+
+export const taskBuckets = taskDueFilters.exclude(["week"])
+export type TaskBucket = z.infer<typeof taskBuckets>
+
+export const isValidTaskBucketFilter = (input: {
+  bucket?: TaskBucket
+  due?: TaskDueFilter
+  status?: TaskStatus | "open"
+}) =>
+  !input.bucket ||
+  (!input.due &&
+    (!input.status ||
+      input.status === "open" ||
+      OPEN_TASK_STATUSES.some((status) => status === input.status)))
 
 export const taskSystemEventTypes = z.enum([
   "created",

@@ -151,6 +151,139 @@ describe("taskService.count", () => {
   })
 })
 
+describe("taskService queue buckets and due filters", () => {
+  test.each([
+    ["bucket with due", { bucket: "today", due: "today" }],
+    ["bucket with done", { bucket: "today", status: "done" }],
+    ["bucket with canceled", { bucket: "today", status: "canceled" }],
+  ] as const)("rejects %s in list and count", async (_, filter) => {
+    await expect(
+      taskService.list({
+        workspaceId: "ws-1",
+        page: 1,
+        perPage: 20,
+        ...filter,
+      }),
+    ).rejects.toMatchObject({ field: "bucket" })
+    await expect(
+      taskService.count({ workspaceId: "ws-1", ...filter }),
+    ).rejects.toMatchObject({ field: "bucket" })
+  })
+
+  test.each([
+    "todo",
+    "in_progress",
+    "open",
+  ] as const)("accepts bucket with open status %s", async (status) => {
+    repo.task.findWorkspace.mockResolvedValue({
+      ownerId: "1",
+      timezone: "UTC",
+    })
+    repo.task.count.mockResolvedValue(1)
+    await expect(
+      taskService.count({ workspaceId: "ws-1", bucket: "today", status }),
+    ).resolves.toEqual({ total: 1 })
+  })
+
+  test("due=overdue with status=done returns empty without querying repo", async () => {
+    repo.task.findWorkspace.mockResolvedValue({ ownerId: "1", timezone: "UTC" })
+    expect(
+      await taskService.list({
+        workspaceId: "ws-1",
+        page: 1,
+        perPage: 20,
+        due: "overdue",
+        status: "done",
+      }),
+    ).toEqual({ data: [], pageCount: 0 })
+    expect(
+      await taskService.count({
+        workspaceId: "ws-1",
+        due: "overdue",
+        status: "done",
+      }),
+    ).toEqual({ total: 0 })
+    expect(repo.task.list).not.toHaveBeenCalled()
+    expect(repo.task.count).not.toHaveBeenCalled()
+  })
+
+  test("list and count build identical open-only filters for bucket=today", async () => {
+    repo.task.findWorkspace.mockResolvedValue({
+      ownerId: "1",
+      timezone: "Europe/Moscow",
+    })
+    repo.task.list.mockResolvedValue({ rows: [], total: 3 })
+    repo.task.count.mockResolvedValue(3)
+    const testNow = new Date("2026-10-23T20:30:00Z")
+    const next = new Date("2026-10-23T21:00:00Z")
+
+    await taskService.list({
+      workspaceId: "ws-1",
+      page: 1,
+      perPage: 20,
+      bucket: "today",
+      now: testNow,
+    })
+    await taskService.count({
+      workspaceId: "ws-1",
+      bucket: "today",
+      now: testNow,
+    })
+
+    const expected = {
+      workspaceId: "ws-1",
+      statuses: ["todo", "in_progress"],
+      dueFrom: testNow,
+      dueBefore: next,
+    }
+    expect(repo.task.list).toHaveBeenCalledWith({
+      filter: expect.objectContaining(expected),
+      limit: 20,
+      offset: 0,
+    })
+    expect(repo.task.count).toHaveBeenCalledWith({
+      filter: expect.objectContaining(expected),
+    })
+  })
+
+  test.each([
+    [
+      "today",
+      {
+        dueFrom: new Date("2026-10-22T21:00:00Z"),
+        dueBefore: new Date("2026-10-23T21:00:00Z"),
+      },
+    ],
+    [
+      "tomorrow",
+      {
+        dueFrom: new Date("2026-10-23T21:00:00Z"),
+        dueBefore: new Date("2026-10-24T21:00:00Z"),
+      },
+    ],
+    [
+      "week",
+      {
+        dueFrom: new Date("2026-10-23T00:00:00Z"),
+        dueBefore: new Date("2026-10-30T00:00:00Z"),
+      },
+    ],
+    ["none", { withoutDue: true }],
+  ] as const)("due=%s preserves calendar window without open-only constraint", async (due, expected) => {
+    const tz = due === "today" || due === "tomorrow" ? "Europe/Moscow" : "UTC"
+    repo.task.findWorkspace.mockResolvedValue({ ownerId: "1", timezone: tz })
+    repo.task.count.mockResolvedValue(1)
+    await taskService.count({
+      workspaceId: "ws-1",
+      due,
+      now: new Date("2026-10-23T20:30:00Z"),
+    })
+    expect(repo.task.count).toHaveBeenCalledWith({
+      filter: { workspaceId: "ws-1", ...expected },
+    })
+  })
+})
+
 describe("taskService.take", () => {
   test("rejects when the task has no assignee team", async () => {
     repo.task.findById.mockResolvedValue(

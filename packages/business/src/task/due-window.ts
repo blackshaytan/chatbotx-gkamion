@@ -1,4 +1,4 @@
-import type { TaskDueFilter } from "@chatbotx.io/database/partials"
+import type { TaskBucket, TaskDueFilter } from "@chatbotx.io/database/partials"
 import { addDays, format, parseISO } from "date-fns"
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz"
 
@@ -31,9 +31,28 @@ export const resolveTaskDueWindow = (input: {
     return { dueBefore: now, openOnly: true }
   }
   const today = formatInTimeZone(now, timezone, DAY_FORMAT)
+  if (due === "tomorrow") {
+    return {
+      dueFrom: dayStartInZone(shiftDay(today, 1), timezone),
+      dueBefore: dayStartInZone(shiftDay(today, 2), timezone),
+    }
+  }
   const length = due === "today" ? 1 : 7
   return {
     dueFrom: dayStartInZone(today, timezone),
     dueBefore: dayStartInZone(shiftDay(today, length), timezone),
   }
+}
+
+/** Queue buckets partition open tasks; the list's `due=today` spans the full day. */
+export const queueWindow = (
+  bucket: TaskBucket,
+  now: Date,
+  timezone: string,
+): TaskDueWindow => {
+  const window = resolveTaskDueWindow({ due: bucket, now, timezone })
+  if (bucket === "today") {
+    return { dueFrom: now, dueBefore: window.dueBefore, openOnly: true }
+  }
+  return { ...window, openOnly: true }
 }

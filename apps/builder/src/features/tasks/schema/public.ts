@@ -1,6 +1,8 @@
 import {
   internalMessageKinds,
+  isValidTaskBucketFilter,
   TASK_LIMITS,
+  taskBuckets,
   taskCreatedBySources,
   taskDueFilters,
   taskPriorities,
@@ -150,7 +152,12 @@ export const taskFilterFields = {
   due: taskDueFilters
     .optional()
     .describe(
-      "`overdue` (open and past due), `today`, `week` (7 days from today, workspace time zone) or `none` (no due date).",
+      "`overdue` (open and past due), `today` or `tomorrow` (full calendar day), `week` (7 days starting today), or `none` (no due date). Uses the workspace time zone.",
+    ),
+  bucket: taskBuckets
+    .optional()
+    .describe(
+      "Open tasks only: `overdue` (before now), `today` (now until local midnight), `tomorrow` (next calendar day) or `none` (no due date). Cannot combine with `due`, `done` or `canceled`.",
     ),
   assigneeUserId: userId("Only tasks assigned to this member.").optional(),
   assigneeTeamId: teamId.optional(),
@@ -171,11 +178,19 @@ export const taskFilterFields = {
     ),
 }
 
+const bucketError = {
+  path: ["bucket"],
+  message:
+    "A queue bucket cannot be combined with a due filter or closed status.",
+}
+
 export const listTasksPublicRequest = withPublicPaging(
   z.object(taskFilterFields),
-)
+).refine(isValidTaskBucketFilter, bucketError)
 
-export const countTasksPublicRequest = z.object(taskFilterFields)
+export const countTasksPublicRequest = z
+  .object(taskFilterFields)
+  .refine(isValidTaskBucketFilter, bucketError)
 
 export const countTasksResponse = z.object({ total: z.number().int() })
 

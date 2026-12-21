@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest"
 import {
   OPEN_TASK_STATUSES,
+  taskBuckets,
+  taskDueFilters,
   taskPriorityValues,
   taskStatusValues,
 } from "../src/partials/task"
@@ -17,6 +19,25 @@ describe("task partials", () => {
       "in_progress",
       "done",
       "canceled",
+    ])
+  })
+
+  test("taskDueFilters contains tomorrow alongside overdue, today, week, none", () => {
+    expect(taskDueFilters.options).toEqual([
+      "overdue",
+      "today",
+      "tomorrow",
+      "week",
+      "none",
+    ])
+  })
+
+  test("taskBuckets contains overdue, today, tomorrow, none", () => {
+    expect(taskBuckets.options).toEqual([
+      "overdue",
+      "today",
+      "tomorrow",
+      "none",
     ])
   })
 })
