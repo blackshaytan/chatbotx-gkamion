@@ -13,6 +13,7 @@ const { chromium } = tools("playwright-core")
 const fixture = resolve("visual-tests/tasks/fixtures.js")
 const { outputFiles } = await build({
   entryPoints: ["visual-tests/tasks/app.jsx"],
+  outfile: "app.js",
   bundle: true,
   write: false,
   minify: true,
@@ -29,6 +30,11 @@ const { outputFiles } = await build({
     ),
   },
 })
+const script = outputFiles.find((file) => file.path.endsWith(".js")).text
+const styles = outputFiles
+  .filter((file) => file.path.endsWith(".css"))
+  .map((file) => file.text)
+  .join("\n")
 const from = resolve("src/app/globals.css")
 const { css } = await postcss([tailwind()]).process(
   await readFile(from, "utf8"),
@@ -38,9 +44,10 @@ const browser = await chromium.launch({ channel: "chrome" })
 const url = "https://tasks.test/space/1/tasks?tab=all"
 const html = `<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<style>${css}</style></head><body><div id="root"></div><script src="/app.js"></script></body></html>`
+<style>${css}\n${styles}</style></head><body><div id="root"></div><script src="/app.js"></script></body></html>`
 
 export const run = async (check) => {
+  const failures = []
   try {
     for (const [width, height] of [
       [1440, 1000],
@@ -68,7 +75,7 @@ export const run = async (check) => {
         if (target === "https://tasks.test/app.js") {
           return route.fulfill({
             contentType: "application/javascript",
-            body: outputFiles[0].text,
+            body: script,
           })
         }
         return route.abort()
@@ -91,10 +98,15 @@ export const run = async (check) => {
         }
       } catch (error) {
         await capture("failure")
-        throw new Error(`${width}px: ${errors.join("\n")}`, { cause: error })
+        failures.push(
+          new Error(`${width}px: ${errors.join("\n")}`, { cause: error }),
+        )
       } finally {
         await page.close()
       }
+    }
+    if (failures.length) {
+      throw new AggregateError(failures, "Task screen checks failed")
     }
   } finally {
     await browser.close()

@@ -338,7 +338,7 @@ export const TasksPage = ({ workspaceId }: TasksPageProps) => {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="font-bold text-xl">{t("title")}</h1>
         <Tabs onValueChange={handleView} value={view}>
-          <TabsList>
+          <TabsList className="px-4 [&>div]:gap-4 [&_button]:py-2">
             <TabsTrigger value="queue">{t("views.queue")}</TabsTrigger>
             <TabsTrigger value="list">{t("views.list")}</TabsTrigger>
           </TabsList>
@@ -347,7 +347,7 @@ export const TasksPage = ({ workspaceId }: TasksPageProps) => {
       </div>
 
       <Tabs onValueChange={handleTabChange} value={tab}>
-        <TabsList className="h-auto flex-wrap">
+        <TabsList className="max-w-full px-4 [&>div]:flex-wrap [&>div]:gap-x-4 [&>div]:gap-y-0 [&_button]:py-2">
           {taskTabs.options.map((taskTab) => (
             <TabsTrigger key={taskTab} value={taskTab}>
               {t(tabLabelKeyByTab[taskTab])}

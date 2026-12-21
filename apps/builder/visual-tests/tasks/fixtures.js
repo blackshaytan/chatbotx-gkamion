@@ -39,7 +39,9 @@ const rows = [
 ]
 const tasks = rows.map(([title, time, priority, client], index) => {
   const id = String(index + 1)
-  const day = index === 11 ? 28 : index >= 6 ? 22 : 21
+  const scheduledDay = index >= 6 ? 22 : 21
+  const day = index === 11 ? 28 : scheduledDay
+  const channel = index % 2 ? "telegram" : "whatsapp"
   return {
     id,
     title,
@@ -62,7 +64,7 @@ const tasks = rows.map(([title, time, priority, client], index) => {
     commentCount: 0,
     unreadCount: index === 0 ? 2 : 0,
     rescheduleCount: index === 3 ? 1 : 0,
-    channel: client ? (index % 2 ? "telegram" : "whatsapp") : null,
+    channel: client ? channel : null,
     targets: client
       ? [
           { type: "contact", id, label: client, hidden: false },
@@ -105,7 +107,7 @@ const query = (name, read) => ({
 const mutation = {
   mutationOptions: (config) => ({
     ...config,
-    mutationFn: async () => {
+    mutationFn: () => {
       throw new Error("Unexpected fixture write")
     },
   }),
@@ -140,7 +142,7 @@ export const orpc = {
     complete: {
       mutationOptions: (config) => ({
         ...config,
-        mutationFn: async ({ id, result }) => {
+        mutationFn: ({ id, result }) => {
           if (!retry) {
             retry = true
             throw new Error(
