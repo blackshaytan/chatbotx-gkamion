@@ -19,6 +19,10 @@ const repo = vi.hoisted(() => ({
     listAssignedToUser: vi.fn(),
     listAssignedToTeams: vi.fn(),
     assignToUser: vi.fn(),
+    getCardContext: vi.fn(async () => ({
+      byThread: new Map(),
+      byConversation: new Map(),
+    })),
   },
   thread: {
     insertThread: vi.fn(),

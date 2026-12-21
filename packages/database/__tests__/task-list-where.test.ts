@@ -98,4 +98,46 @@ describe("buildTaskListWhere", () => {
       assigneeTeamId: "solo",
     })
   })
+
+  test("q with hideTargets=true searches only by title with escaped like pattern", () => {
+    const q = "100%_ready\\test"
+    expect(
+      buildTaskListWhere({
+        workspaceId: "ws-1",
+        q,
+        hideTargets: true,
+      }),
+    ).toEqual({
+      workspaceId: "ws-1",
+      title: { ilike: "%100\\%\\_ready\\\\test%" },
+    })
+  })
+
+  test("q with restrictToAssignedUserId matches title or visible assigned contact name", () => {
+    const q = "alice"
+    expect(
+      buildTaskListWhere({
+        workspaceId: "ws-1",
+        q,
+        restrictToAssignedUserId: "u-1",
+      }),
+    ).toEqual({
+      workspaceId: "ws-1",
+      OR: [
+        { title: { ilike: "%alice%" } },
+        {
+          targets: {
+            contact: {
+              workspaceId: "ws-1",
+              fullName: { ilike: "%alice%" },
+              conversation: {
+                workspaceId: "ws-1",
+                assignedUserId: "u-1",
+              },
+            },
+          },
+        },
+      ],
+    })
+  })
 })

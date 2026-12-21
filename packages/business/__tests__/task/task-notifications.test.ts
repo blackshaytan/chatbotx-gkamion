@@ -11,6 +11,10 @@ const repo = vi.hoisted(() => ({
     update: vi.fn(),
     deleteWithThread: vi.fn(),
     listWatcherUserIds: vi.fn(),
+    getCardContext: vi.fn(async () => ({
+      byThread: new Map(),
+      byConversation: new Map(),
+    })),
   },
   thread: {
     insertThread: vi.fn(),
