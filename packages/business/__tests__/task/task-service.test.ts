@@ -26,6 +26,7 @@ const repo = vi.hoisted(() => ({
     })),
   },
   thread: {
+    findMessage: vi.fn(),
     insertThread: vi.fn(),
     insertMembers: vi.fn(),
     deleteMember: vi.fn(),
@@ -500,6 +501,104 @@ describe("taskService.complete", () => {
 
     expect(repo.task.update).not.toHaveBeenCalled()
     expect(repo.thread.insertMessages).not.toHaveBeenCalled()
+  })
+})
+
+describe("taskService.correctResult", () => {
+  const input = {
+    workspaceId: "ws-1",
+    id: "t-1",
+    messageId: "m-1",
+    result: "  final quote  ",
+    actor: { kind: "user", userId: "u-1", isOwner: false },
+  } as const
+  const original = {
+    id: "m-1",
+    kind: "system",
+    deletedAt: null,
+    authorUserId: "u-1",
+    systemEvent: { type: "result", byUserId: "u-1", from: "todo", to: "done" },
+  }
+
+  test("appends a linked event without changing the task or its completion time", async () => {
+    repo.task.findById.mockResolvedValue(storedTask({ status: "done" }))
+    repo.thread.findMessage.mockResolvedValue(original)
+    repo.thread.insertMessages.mockImplementationOnce(({ rows }) => [
+      { ...rows[0], id: "m-2", deletedAt: null },
+    ])
+    const event = await taskService.correctResult(input)
+    expect(repo.thread.findMessage).toHaveBeenCalledWith({
+      workspaceId: "ws-1",
+      threadId: "th-1",
+      id: "m-1",
+      tx: "tx",
+    })
+    expect(event).toMatchObject({
+      id: "m-2",
+      kind: "system",
+      text: "final quote",
+      authorUserId: "u-1",
+      systemEvent: { type: "result", correctionOf: "m-1", byUserId: "u-1" },
+    })
+    expect(repo.task.update).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    null,
+    { ...original, deletedAt: new Date() },
+    { ...original, kind: "comment" },
+    { ...original, systemEvent: { type: "status" } },
+    { ...original, authorUserId: "u-other" },
+  ])("rejects a missing, deleted, non-result or foreign event %#", async (message) => {
+    repo.thread.findMessage.mockResolvedValue(message)
+    await expect(taskService.correctResult(input)).rejects.toThrow()
+    expect(repo.thread.insertMessages).not.toHaveBeenCalled()
+  })
+
+  test("requires current modification rights even for the original author", async () => {
+    repo.task.findById.mockResolvedValue(
+      storedTask({ assigneeUserId: "other" }),
+    )
+    repo.thread.findMessage.mockResolvedValue(original)
+    await expect(taskService.correctResult(input)).rejects.toThrow(
+      expect.objectContaining({ httpStatusCode: 403 }),
+    )
+    expect(repo.thread.insertMessages).not.toHaveBeenCalled()
+  })
+
+  test("matches API results by token id, never a shared or renamed label", async () => {
+    const actor = { ...API, tokenId: "key-1" }
+    await taskService.complete({
+      workspaceId: "ws-1",
+      id: "t-1",
+      actor,
+      result: "sent",
+    })
+    const [, result] = repo.thread.insertMessages.mock.calls[0][0].rows
+    expect(result.systemEvent).toMatchObject({
+      type: "result",
+      byTokenId: "key-1",
+    })
+    repo.thread.findMessage.mockResolvedValue({
+      ...result,
+      id: "m-1",
+      deletedAt: null,
+    })
+    await expect(
+      taskService.correctResult({
+        ...input,
+        actor: { ...API, tokenId: "key-2" },
+      }),
+    ).rejects.toThrow(expect.objectContaining({ httpStatusCode: 403 }))
+    repo.thread.insertMessages.mockImplementationOnce(({ rows }) => [
+      { ...rows[0], id: "m-2", deletedAt: null },
+    ])
+    const event = await taskService.correctResult({
+      ...input,
+      actor: { ...actor, label: "Renamed" },
+    })
+    expect(event.authorLabel).toBe("Renamed")
+    expect(event.systemEvent).not.toHaveProperty("byTokenId")
   })
 })
 

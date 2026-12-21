@@ -24,6 +24,8 @@ import {
 } from "../lib/task-realtime"
 import { withQueueUrls, withTaskUrl, withTaskUrls } from "../lib/task-url"
 import {
+  completeTaskSessionRequest,
+  correctTaskResultRequest,
   countTasksPublicRequest,
   countTasksResponse,
   createTaskCommentPublicRequest,
@@ -43,7 +45,7 @@ import {
   taskTabs,
   taskWatcherPublicRequest,
   updateTaskCommentPublicRequest,
-  updateTaskPublicRequest,
+  updateTaskSessionRequest,
   uploadTaskAttachmentRequest,
   uploadTaskAttachmentResponse,
 } from "../schema/public"
@@ -359,16 +361,23 @@ export const tasksAuthenticatedAPI = {
       summary: "Update task",
       tags,
     })
-    .input(updateTaskPublicRequest.extend(withWorkspaceIdSchema.shape))
+    .input(updateTaskSessionRequest)
     .use(workspaceAuthorizedMidddleware, (input) => input.workspaceId)
     .output(taskPublicResource)
     .handler(async ({ context, input }) => {
-      const { workspaceId, id, assigneeUserId, assigneeTeamId, ...fields } =
-        input
+      const {
+        workspaceId,
+        id,
+        assigneeUserId,
+        assigneeTeamId,
+        reason,
+        ...fields
+      } = input
       const scope = sessionAccessScope(context)
       const task = await taskService.update({
         workspaceId,
         id,
+        reason,
         actor: sessionTaskActor(context),
         patch: {
           ...fields,
@@ -376,7 +385,7 @@ export const tasksAuthenticatedAPI = {
         },
         accessScope: scope,
       })
-      publishTaskChanged(workspaceId, id)
+      publishTaskCommentsAndTaskChanged(workspaceId, id)
       return await withTaskUrl(task)
     }),
 
@@ -387,18 +396,39 @@ export const tasksAuthenticatedAPI = {
       summary: "Complete task",
       tags,
     })
-    .input(taskIdPathParam.extend(withWorkspaceIdSchema.shape))
+    .input(completeTaskSessionRequest)
     .use(workspaceAuthorizedMidddleware, (input) => input.workspaceId)
     .output(taskPublicResource)
     .handler(async ({ context, input }) => {
       const task = await taskService.complete({
         workspaceId: input.workspaceId,
         id: input.id,
+        result: input.result,
         actor: sessionTaskActor(context),
         accessScope: sessionAccessScope(context),
       })
-      publishTaskChanged(input.workspaceId, input.id)
+      publishTaskCommentsAndTaskChanged(input.workspaceId, input.id)
       return await withTaskUrl(task)
+    }),
+
+  correctResult: authorizedAPI
+    .route({
+      method: "POST",
+      path: "/workspaces/{workspaceId}/tasks/{id}/results/{messageId}/corrections",
+      summary: "Correct task result",
+      successStatus: 201,
+      tags,
+    })
+    .input(correctTaskResultRequest.extend(withWorkspaceIdSchema.shape))
+    .use(workspaceAuthorizedMidddleware, (input) => input.workspaceId)
+    .output(taskCommentPublicResource)
+    .handler(async ({ context, input }) => {
+      const event = await taskService.correctResult({
+        ...input,
+        actor: sessionTaskActor(context),
+      })
+      publishTaskCommentsAndTaskChanged(input.workspaceId, input.id)
+      return await withSingleCommentAttachmentUrls(input.workspaceId, event)
     }),
 
   take: authorizedAPI
@@ -423,7 +453,7 @@ export const tasksAuthenticatedAPI = {
         actor: sessionTaskActor(context),
         accessScope: sessionAccessScope(context),
       })
-      publishTaskChanged(input.workspaceId, input.id)
+      publishTaskCommentsAndTaskChanged(input.workspaceId, input.id)
       return await withTaskUrl(task)
     }),
 

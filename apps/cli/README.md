@@ -1223,7 +1223,9 @@ chatbotx tasks count                                 # same filters as list; ret
 chatbotx tasks create --title "..." --assigneeUserId <userId>   # or --assigneeTeamId; [--conversationId --messageId]
 chatbotx tasks get <id>
 chatbotx tasks update <id> --status in_progress
-chatbotx tasks complete add <id>
+chatbotx tasks update <id> --dueAt "2027-01-05T12:00:00Z" --reason "Waiting for supplier"
+chatbotx tasks complete add <id> --result "Sent quote"  # result optional for workspace tokens
+chatbotx tasks correction add <id> <messageId> --result "Sent revised quote"  # result event id from comments list
 chatbotx tasks take add <id> --userId <userId>       # claim a team-assigned task for a member
 chatbotx tasks delete <id>
 chatbotx tasks watcher add <id> --userId <userId>

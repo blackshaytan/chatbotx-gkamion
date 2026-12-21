@@ -1,6 +1,10 @@
 // @vitest-environment node
 
 import { beforeEach, describe, expect, test, vi } from "vitest"
+import {
+  completeTaskSessionRequest,
+  updateTaskSessionRequest,
+} from "@/features/tasks/schema/public"
 
 vi.mock("@chatbotx.io/database/client", () => {
   const proxy: unknown = new Proxy(() => proxy, { get: () => proxy })
@@ -96,6 +100,7 @@ const taskService = {
   create: vi.fn(),
   update: vi.fn(),
   complete: vi.fn(),
+  correctResult: vi.fn(),
   take: vi.fn(),
   delete: vi.fn(),
   addWatcher: vi.fn(),
@@ -187,6 +192,10 @@ describe("registered operations", () => {
     ["DELETE", "/workspaces/{workspaceId}/tasks/{id}/comments/{commentId}"],
     ["POST", "/workspaces/{workspaceId}/tasks/{id}/read"],
     ["POST", "/workspaces/{workspaceId}/tasks/{id}/attachments"],
+    [
+      "POST",
+      "/workspaces/{workspaceId}/tasks/{id}/results/{messageId}/corrections",
+    ],
   ])("%s %s", (method, path) => {
     expect(procedureFor(method, path)).toBeDefined()
   })
@@ -333,20 +342,91 @@ describe("handlers", () => {
     )
   })
 
-  test("update forwards session access scope", async () => {
+  test("update separates reason from patch, forwards session access scope, and publishes realtime", async () => {
     taskService.update.mockResolvedValue({ id: "t-1", workspaceId: "ws-1" })
     await call("PATCH", "/workspaces/{workspaceId}/tasks/{id}", {
       workspaceId: "ws-1",
       id: "t-1",
       status: "in_progress",
+      reason: "Перенос на завтра",
     })
     expect(taskService.update).toHaveBeenCalledWith(
       expect.objectContaining({
         workspaceId: "ws-1",
         id: "t-1",
+        actor: {
+          kind: "user",
+          userId: "member-7",
+          isOwner: false,
+          isWorkspaceAdmin: false,
+        },
+        patch: expect.objectContaining({
+          status: "in_progress",
+        }),
+        reason: "Перенос на завтра",
         accessScope: { restrictToAssignedUserId: "member-7" },
       }),
     )
+    expect(
+      (
+        taskService.update.mock.calls[0]?.[0] as
+          | { patch: Record<string, unknown> }
+          | undefined
+      )?.patch.reason,
+    ).toBeUndefined()
+    expect(publishTaskCommentsAndTaskChanged).toHaveBeenCalledWith(
+      "ws-1",
+      "t-1",
+    )
+  })
+
+  test("update does not publish realtime when service fails", async () => {
+    taskService.update.mockRejectedValue(new Error("Update failed"))
+    await expect(
+      call("PATCH", "/workspaces/{workspaceId}/tasks/{id}", {
+        workspaceId: "ws-1",
+        id: "t-1",
+        status: "in_progress",
+      }),
+    ).rejects.toThrow("Update failed")
+    expect(publishTaskCommentsAndTaskChanged).not.toHaveBeenCalled()
+  })
+
+  test("complete marks task done with required result, forwards session access scope, and publishes realtime", async () => {
+    taskService.complete.mockResolvedValue({ id: "t-1", workspaceId: "ws-1" })
+    await call("POST", "/workspaces/{workspaceId}/tasks/{id}/complete", {
+      workspaceId: "ws-1",
+      id: "t-1",
+      result: "Успешно закрыта",
+    })
+    expect(taskService.complete).toHaveBeenCalledWith({
+      workspaceId: "ws-1",
+      id: "t-1",
+      actor: {
+        kind: "user",
+        userId: "member-7",
+        isOwner: false,
+        isWorkspaceAdmin: false,
+      },
+      accessScope: { restrictToAssignedUserId: "member-7" },
+      result: "Успешно закрыта",
+    })
+    expect(publishTaskCommentsAndTaskChanged).toHaveBeenCalledWith(
+      "ws-1",
+      "t-1",
+    )
+  })
+
+  test("complete does not publish realtime when service fails", async () => {
+    taskService.complete.mockRejectedValue(new Error("Complete failed"))
+    await expect(
+      call("POST", "/workspaces/{workspaceId}/tasks/{id}/complete", {
+        workspaceId: "ws-1",
+        id: "t-1",
+        result: "Успешно закрыта",
+      }),
+    ).rejects.toThrow("Complete failed")
+    expect(publishTaskCommentsAndTaskChanged).not.toHaveBeenCalled()
   })
 
   test("get hides delete for a member who did not create the task", async () => {
@@ -362,7 +442,7 @@ describe("handlers", () => {
     expect(task.canDelete).toBe(false)
   })
 
-  test("take assigns to the signed-in member", async () => {
+  test("take assigns to the signed-in member and publishes realtime", async () => {
     taskService.take.mockResolvedValue({ id: "t-1" })
     await call("POST", "/workspaces/{workspaceId}/tasks/{id}/take", {
       workspaceId: "ws-1",
@@ -380,5 +460,130 @@ describe("handlers", () => {
       },
       accessScope: { restrictToAssignedUserId: "member-7" },
     })
+    expect(publishTaskCommentsAndTaskChanged).toHaveBeenCalledWith(
+      "ws-1",
+      "t-1",
+    )
+  })
+
+  test("take does not publish realtime when service fails", async () => {
+    taskService.take.mockRejectedValue(new Error("Take failed"))
+    await expect(
+      call("POST", "/workspaces/{workspaceId}/tasks/{id}/take", {
+        workspaceId: "ws-1",
+        id: "t-1",
+      }),
+    ).rejects.toThrow("Take failed")
+    expect(publishTaskCommentsAndTaskChanged).not.toHaveBeenCalled()
+  })
+
+  test("correctResult calls taskService.correctResult, publishes realtime, and returns task comment event", async () => {
+    const commentEvent = {
+      id: "m-2",
+      kind: "system",
+      systemEvent: {
+        type: "result",
+        correctionOf: "m-1",
+        from: null,
+        to: null,
+        byUserId: "member-7",
+      },
+      text: "Исправленный результат",
+      attachments: [],
+    }
+    taskService.correctResult.mockResolvedValue(commentEvent)
+    const res = await call(
+      "POST",
+      "/workspaces/{workspaceId}/tasks/{id}/results/{messageId}/corrections",
+      {
+        workspaceId: "ws-1",
+        id: "t-1",
+        messageId: "m-1",
+        result: "Исправленный результат",
+      },
+    )
+    expect(taskService.correctResult).toHaveBeenCalledWith({
+      workspaceId: "ws-1",
+      id: "t-1",
+      messageId: "m-1",
+      result: "Исправленный результат",
+      actor: {
+        kind: "user",
+        userId: "member-7",
+        isOwner: false,
+        isWorkspaceAdmin: false,
+      },
+    })
+    expect(publishTaskCommentsAndTaskChanged).toHaveBeenCalledWith(
+      "ws-1",
+      "t-1",
+    )
+    expect(res).toEqual(commentEvent)
+  })
+
+  test("correctResult does not publish realtime when service fails", async () => {
+    taskService.correctResult.mockRejectedValue(new Error("Correction failed"))
+    await expect(
+      call(
+        "POST",
+        "/workspaces/{workspaceId}/tasks/{id}/results/{messageId}/corrections",
+        {
+          workspaceId: "ws-1",
+          id: "t-1",
+          messageId: "m-1",
+          result: "Исправленный результат",
+        },
+      ),
+    ).rejects.toThrow("Correction failed")
+    expect(publishTaskCommentsAndTaskChanged).not.toHaveBeenCalled()
+  })
+})
+
+describe("validation", () => {
+  test("updateTaskSessionRequest rejects status done but accepts other statuses", () => {
+    expect(
+      updateTaskSessionRequest.safeParse({
+        id: "1",
+        workspaceId: "2",
+        status: "done",
+      }).success,
+    ).toBe(false)
+    expect(
+      updateTaskSessionRequest.safeParse({
+        id: "1",
+        workspaceId: "2",
+        status: "in_progress",
+      }).success,
+    ).toBe(true)
+    expect(
+      updateTaskSessionRequest.safeParse({
+        id: "1",
+        workspaceId: "2",
+        status: "canceled",
+      }).success,
+    ).toBe(true)
+  })
+
+  test("completeTaskSessionRequest requires result and valid workspaceId", () => {
+    expect(
+      completeTaskSessionRequest.safeParse({
+        id: "1",
+        workspaceId: "2",
+      }).success,
+    ).toBe(false)
+    expect(
+      completeTaskSessionRequest.safeParse({
+        id: "1",
+        workspaceId: "2",
+        result: " ",
+      }).success,
+    ).toBe(false)
+    expect(
+      completeTaskSessionRequest.safeParse({
+        id: "1",
+        workspaceId: "2",
+        result: "Выполнено",
+      }).success,
+    ).toBe(true)
   })
 })

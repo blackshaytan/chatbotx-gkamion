@@ -20,6 +20,8 @@ import {
 } from "../lib/task-realtime"
 import { withQueueUrls, withTaskUrl, withTaskUrls } from "../lib/task-url"
 import {
+  completeTaskPublicRequest,
+  correctTaskResultRequest,
   countTasksPublicRequest,
   countTasksResponse,
   createTaskCommentPublicRequest,
@@ -55,7 +57,7 @@ const taskCommentsPublicRouter = {
       method: "GET",
       path: "/v1/tasks/{id}/comments",
       summary: "List task comments",
-      description: `${taskIdFrom} Returns the task's feed, newest first: comments and \`system\` change events (created, status, due date, assignee, priority). Returns \`{ data, pageCount }\`; page with \`page\`/\`perPage\`.`,
+      description: `${taskIdFrom} Returns the task's feed, newest first: comments and \`system\` events (created, status, result, due date, assignee, priority). Result text and deadline reasons are in \`text\`; corrections reference the original result in \`systemEvent.correctionOf\`. Returns \`{ data, pageCount }\`; page with \`page\`/\`perPage\`.`,
       tags,
     })
     .input(listTaskCommentsPublicRequest)
@@ -296,24 +298,25 @@ export const tasksPublicRouter = {
       method: "PATCH",
       path: "/v1/tasks/{id}",
       summary: "Update task",
-      description: `${taskIdFrom} Changes only the given fields. New assignee: \`assigneeUserId\` from \`workspaceMembers.list\`, \`assigneeTeamId\` from \`inboxTeams.list\`. Each change of status, due date, assignee or priority is written to the task feed (\`tasks.comments.list\`). Moving the due date or reminder re-arms its notification.`,
+      description: `${taskIdFrom} Changes only the given fields. New assignee: \`assigneeUserId\` from \`workspaceMembers.list\`, \`assigneeTeamId\` from \`inboxTeams.list\`. Each change of status, due date, assignee or priority is written to the task feed (\`tasks.comments.list\`). Supply \`reason\` when clearing or changing an overdue deadline. A linked reminder moves with the deadline unless overridden; pass \`remindAt: null\` to disable it.`,
       tags,
     })
     .input(updateTaskPublicRequest)
     .output(taskPublicResource)
     .errors(possibleErrorsOnMutatingResource)
     .handler(async ({ context, input }) => {
-      const { id, assigneeUserId, assigneeTeamId, ...fields } = input
+      const { id, assigneeUserId, assigneeTeamId, reason, ...fields } = input
       const task = await taskService.update({
         workspaceId: context.workspace.id,
         id,
+        reason,
         actor: apiTokenActor(context.apiToken),
         patch: {
           ...fields,
           assignee: parseTaskAssignee({ assigneeUserId, assigneeTeamId }),
         },
       })
-      publishTaskChanged(context.workspace.id, id)
+      publishTaskCommentsAndTaskChanged(context.workspace.id, id)
       return await withTaskUrl(task)
     }),
 
@@ -322,20 +325,44 @@ export const tasksPublicRouter = {
       method: "POST",
       path: "/v1/tasks/{id}/complete",
       summary: "Complete task",
-      description: `${taskIdFrom} Marks the task \`done\`. Same as \`tasks.update\` with \`status: "done"\`.`,
+      description: `${taskIdFrom} Marks the task \`done\` and optionally records a non-empty \`result\` in the feed. Repeating completion does not append another result.`,
       tags,
     })
-    .input(taskIdPathParam)
+    .input(completeTaskPublicRequest)
     .output(taskPublicResource)
     .errors(possibleErrorsOnMutatingResource)
     .handler(async ({ context, input }) => {
       const task = await taskService.complete({
         workspaceId: context.workspace.id,
         id: input.id,
+        result: input.result,
         actor: apiTokenActor(context.apiToken),
       })
-      publishTaskChanged(context.workspace.id, input.id)
+      publishTaskCommentsAndTaskChanged(context.workspace.id, input.id)
       return await withTaskUrl(task)
+    }),
+
+  correctResult: workspaceTokenAuthAPI
+    .route({
+      method: "POST",
+      path: "/v1/tasks/{id}/results/{messageId}/corrections",
+      summary: "Correct task result",
+      description: `${taskIdFrom} Get \`messageId\` from a result event in \`tasks.comments.list\`. Appends a correction by the same token without replacing the original result or changing the completion time. Returns the new feed event.`,
+      successStatus: 201,
+      tags,
+    })
+    .input(correctTaskResultRequest)
+    .output(taskCommentPublicResource)
+    .errors(possibleErrorsOnMutatingResource)
+    .handler(async ({ context, input }) => {
+      const workspaceId = context.workspace.id
+      const event = await taskService.correctResult({
+        ...input,
+        workspaceId,
+        actor: apiTokenActor(context.apiToken),
+      })
+      publishTaskCommentsAndTaskChanged(workspaceId, input.id)
+      return await withSingleCommentAttachmentUrls(workspaceId, event)
     }),
 
   take: workspaceTokenAuthAPI
@@ -356,7 +383,7 @@ export const tasksPublicRouter = {
         userId: input.userId,
         actor: apiTokenActor(context.apiToken),
       })
-      publishTaskChanged(context.workspace.id, input.id)
+      publishTaskCommentsAndTaskChanged(context.workspace.id, input.id)
       return await withTaskUrl(task)
     }),
 

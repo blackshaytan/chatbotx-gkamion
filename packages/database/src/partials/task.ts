@@ -84,10 +84,11 @@ export type TaskSystemEvent = {
   from: string | null
   to: string | null
   byUserId: string | null
+  correctionOf?: string
 }
 
 export type InternalSystemEvent =
-  | TaskSystemEvent
+  | (TaskSystemEvent & { byTokenId?: string })
   | { type: "assistantFailed"; reason: "unavailable" | "timeout" }
 
 export type InternalMessageMentions = { userIds: string[]; teamIds: string[] }

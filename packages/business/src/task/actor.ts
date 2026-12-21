@@ -7,7 +7,7 @@ export type TaskActor =
       /** Workspace `superAdmin` permission, including a platform support session. */
       isWorkspaceAdmin?: boolean
     }
-  | { kind: "api"; label: string }
+  | { kind: "api"; label: string; tokenId?: string }
   | { kind: "flow"; label: string }
 
 export const actorUserId = (actor: TaskActor): string | null =>

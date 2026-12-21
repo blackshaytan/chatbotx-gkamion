@@ -134,6 +134,26 @@ export const createTaskPublicRequest = z.object({
     ),
 })
 
+const resultText = z.string().trim().min(1).max(TASK_LIMITS.maxCommentLength)
+
+export const completeTaskPublicRequest = taskIdPathParam.extend({
+  result: resultText.optional().describe("Outcome to record in the task feed."),
+})
+
+export const completeTaskSessionRequest = taskIdPathParam.extend({
+  workspaceId: zodBigintAsString(),
+  result: resultText,
+})
+
+export const correctTaskResultRequest = taskIdPathParam.extend({
+  messageId: zodBigintAsString().describe(
+    "Result event id from `tasks.comments.list`.",
+  ),
+  result: resultText.describe(
+    "Corrected outcome. The original entry is retained.",
+  ),
+})
+
 export const updateTaskPublicRequest = taskIdPathParam.extend({
   title: editableFields.title.optional(),
   description: editableFields.description,
@@ -145,8 +165,20 @@ export const updateTaskPublicRequest = taskIdPathParam.extend({
     .describe("Importance: `low`, `normal`, `high`, or `urgent`."),
   dueAt: editableFields.dueAt,
   remindAt: editableFields.remindAt,
+  reason: resultText
+    .optional()
+    .describe(
+      "Required when removing the deadline or changing an overdue deadline.",
+    ),
   ...assigneeFields,
 })
+
+export const updateTaskSessionRequest = updateTaskPublicRequest
+  .extend({ workspaceId: zodBigintAsString() })
+  .refine(({ status }) => status !== "done", {
+    path: ["status"],
+    message: "Use complete with a result to finish the task.",
+  })
 
 export const taskFilterFields = {
   q: z
@@ -246,6 +278,10 @@ const taskSystemEventResource = z.object({
     .nullable()
     .describe("Status/priority value, ISO date, or `user:<id>` / `team:<id>`."),
   byUserId: z.string().nullable(),
+  correctionOf: z
+    .string()
+    .optional()
+    .describe("Original result message id for a correction."),
 })
 
 const taskCommentMentionsResource = z.object({

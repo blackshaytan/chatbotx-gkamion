@@ -33,7 +33,10 @@ import {
 } from "../internal-thread/attachments"
 import { systemMessageRow } from "../internal-thread/message-rows"
 import { internalThreadService } from "../internal-thread/service"
-import type { TaskMessageView } from "../internal-thread/view"
+import {
+  type TaskMessageView,
+  toTaskMessageView,
+} from "../internal-thread/view"
 import { formatCommentExcerpt } from "../notification/excerpt"
 import {
   notificationService,
@@ -415,6 +418,7 @@ class TaskService extends BaseService {
               workspaceId,
               threadId: task.threadId,
               event,
+              byTokenId: actor.kind === "api" ? actor.tokenId : undefined,
               text:
                 event.type === "due" || event.type === "result"
                   ? text[event.type]
@@ -463,6 +467,62 @@ class TaskService extends BaseService {
       })
     }
     return await this.get({ workspaceId, id, accessScope: input.accessScope })
+  }
+
+  async correctResult(
+    input: TaskWrite & { messageId: string; result: string },
+  ): Promise<TaskMessageView> {
+    const { workspaceId, id, actor, messageId } = input
+    const text = requireTaskText("result", input.result)
+    const message = await db.transaction(async (tx) => {
+      const task = await this.findOrFail({ workspaceId, id }, tx)
+      await this.assertCanModify(workspaceId, task, actor, tx)
+      const threadId = task.threadId
+      const original = await internalThreadRepository.findMessage({
+        workspaceId,
+        threadId,
+        id: messageId,
+        tx,
+      })
+      const event = original?.systemEvent
+      if (
+        original?.kind !== "system" ||
+        original.deletedAt ||
+        event?.type !== "result"
+      ) {
+        throw notFoundException("Task result not found")
+      }
+      const isAuthor =
+        (actor.kind === "user" && actor.userId === original.authorUserId) ||
+        (actor.kind === "api" &&
+          actor.tokenId &&
+          actor.tokenId === event.byTokenId)
+      if (!isAuthor) {
+        throw taskForbiddenException()
+      }
+      const [correction] = await internalThreadRepository.insertMessages({
+        rows: [
+          systemMessageRow({
+            workspaceId,
+            threadId,
+            text,
+            authorLabel: actorLabel(actor),
+            byTokenId: actor.kind === "api" ? actor.tokenId : undefined,
+            event: {
+              type: "result",
+              byUserId: actorUserId(actor),
+              correctionOf: event.correctionOf ?? original.id,
+              from: null,
+              to: null,
+            },
+          }),
+        ],
+        tx,
+      })
+      return toTaskMessageView(correction)
+    })
+    await this.audit("update", `corrected a task result (#${id})`)
+    return message
   }
 
   async delete(input: {

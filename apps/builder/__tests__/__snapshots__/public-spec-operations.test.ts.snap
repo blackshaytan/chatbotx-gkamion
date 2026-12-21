@@ -2883,6 +2883,11 @@ exports[`public API spec — operation naming guard > operation list (operationI
     "path": "/v1/tasks/{id}/complete",
   },
   {
+    "method": "POST",
+    "operationId": "tasks.correctResult",
+    "path": "/v1/tasks/{id}/results/{messageId}/corrections",
+  },
+  {
     "method": "GET",
     "operationId": "tasks.count",
     "path": "/v1/tasks/count",
