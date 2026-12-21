@@ -18,9 +18,9 @@ import {
   timestampConfig,
 } from "../partials/shared"
 import {
-  requestKinds,
-  requestOutcomes,
-  requestPhases,
+  requestKindValues,
+  requestOutcomeValues,
+  requestPhaseValues,
   type TaskCalendarSnapshot,
   type TaskWeek,
 } from "../partials/task-control"
@@ -29,14 +29,11 @@ import { workspaceModel } from "./workspace"
 import { workspaceApiTokenModel } from "./workspace-api-token"
 import { workspaceMemberModel } from "./workspace-member"
 
-export const taskRequestKind = pgEnum("taskRequestKind", requestKinds.options)
-export const taskRequestPhase = pgEnum(
-  "taskRequestPhase",
-  requestPhases.options,
-)
+export const taskRequestKind = pgEnum("taskRequestKind", requestKindValues)
+export const taskRequestPhase = pgEnum("taskRequestPhase", requestPhaseValues)
 export const taskRequestOutcome = pgEnum(
   "taskRequestOutcome",
-  requestOutcomes.options,
+  requestOutcomeValues,
 )
 
 const workspaceId = () =>
