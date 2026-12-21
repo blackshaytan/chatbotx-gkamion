@@ -14,6 +14,8 @@ import {
 import { useWorkspaceId } from "@/hooks/routing"
 import { useUserAvatarUrl } from "@/lib/auth/avatar"
 
+const nameSeparator = /\s+/
+
 type TaskAssigneeLabelProps = {
   assigneeUserId: string | null
   assigneeTeamId: string | null
@@ -49,8 +51,7 @@ export const TaskAssigneeLabel = ({
           {assigneeUserId ? (
             name
               .trim()
-              .split(/\s+/)
-              .slice(0, 2)
+              .split(nameSeparator, 2)
               .map((part) => part.charAt(0))
               .join("")
               .toUpperCase()
