@@ -26,6 +26,7 @@ import { findContactInboxByChannel } from "../conversations/utils/contact-inbox"
 import { useOutboundCallMode } from "../integration-whatsapp/calling/voip/use-outbound-call-mode"
 import { WhatsappVoipCallButton } from "../integration-whatsapp/calling/voip/whatsapp-voip-call-button"
 import { useOptionalWhatsappVoipCallContext } from "../integration-whatsapp/calling/voip/whatsapp-voip-call-context"
+import { ConversationTaskBar } from "../tasks/components/conversation-task-bar"
 import { ConversationTasksBadge } from "../tasks/components/conversation-tasks-badge"
 
 /**
@@ -93,74 +94,81 @@ export default function MessageHead({
 
   return (
     activeConversation && (
-      <div className="flex shrink-0 items-center gap-2 border-b px-3 pb-3">
-        {onBack && (
-          <Button
-            aria-label={t("actions.back")}
-            className="shrink-0"
-            onClick={onBack}
-            size="icon"
-            variant="ghost"
-          >
-            <ArrowLeftIcon className="rtl:rotate-180" />
-          </Button>
-        )}
-        <div className="flex min-w-0 flex-1 flex-col">
-          <div className="truncate font-medium text-semibold">
-            {activeConversation?.contact?.fullName}
+      <>
+        <div className="flex shrink-0 items-center gap-2 border-b px-3 pb-3">
+          {onBack && (
+            <Button
+              aria-label={t("actions.back")}
+              className="shrink-0"
+              onClick={onBack}
+              size="icon"
+              variant="ghost"
+            >
+              <ArrowLeftIcon className="rtl:rotate-180" />
+            </Button>
+          )}
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="truncate font-medium text-semibold">
+              {activeConversation?.contact?.fullName}
+            </div>
+            <UpdateConversationAssignee
+              conversation={activeConversation}
+              onChange={setAssignee}
+            />
           </div>
-          <UpdateConversationAssignee
-            conversation={activeConversation}
-            onChange={setAssignee}
-          />
-        </div>
-        {whatsappContactInbox && (
-          <WhatsappVoipCallButton
-            contactInboxId={whatsappContactInbox.id}
-            contactName={activeConversation?.contact?.fullName}
+          {whatsappContactInbox && (
+            <WhatsappVoipCallButton
+              contactInboxId={whatsappContactInbox.id}
+              contactName={activeConversation?.contact?.fullName}
+              conversationId={activeConversation.id}
+              outboundCallMode={outboundCallMode.data}
+            />
+          )}
+          <ConversationTasksBadge
             conversationId={activeConversation.id}
-            outboundCallMode={outboundCallMode.data}
+            workspaceId={workspaceId}
           />
-        )}
-        <ConversationTasksBadge
+          <ThreadControlReleaseButton conversation={activeConversation} />
+          {!isConversationActive(activeConversation) && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    disabled={isEnablingBot}
+                    onClick={() => {
+                      enableBot({ ids: [activeConversation.id] })
+                    }}
+                    variant="ghost"
+                  >
+                    <BotIcon />
+                  </Button>
+                }
+              />
+              <TooltipContent>
+                <p>{t("actions.transferConversationToBot")}</p>
+              </TooltipContent>
+            </Tooltip>
+          )}
+          {onOpenContact && (
+            <Button
+              aria-label={t("fields.contact.label")}
+              className="shrink-0"
+              onClick={onOpenContact}
+              size="icon"
+              variant="ghost"
+            >
+              <UserRoundIcon />
+            </Button>
+          )}
+          <ThreadControlPassButton conversation={activeConversation} />
+          <ConversationAction conversation={activeConversation} />
+        </div>
+        <ConversationTaskBar
           conversationId={activeConversation.id}
+          key={activeConversation.id}
           workspaceId={workspaceId}
         />
-        <ThreadControlReleaseButton conversation={activeConversation} />
-        {!isConversationActive(activeConversation) && (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  disabled={isEnablingBot}
-                  onClick={() => {
-                    enableBot({ ids: [activeConversation.id] })
-                  }}
-                  variant="ghost"
-                >
-                  <BotIcon />
-                </Button>
-              }
-            />
-            <TooltipContent>
-              <p>{t("actions.transferConversationToBot")}</p>
-            </TooltipContent>
-          </Tooltip>
-        )}
-        {onOpenContact && (
-          <Button
-            aria-label={t("fields.contact.label")}
-            className="shrink-0"
-            onClick={onOpenContact}
-            size="icon"
-            variant="ghost"
-          >
-            <UserRoundIcon />
-          </Button>
-        )}
-        <ThreadControlPassButton conversation={activeConversation} />
-        <ConversationAction conversation={activeConversation} />
-      </div>
+      </>
     )
   )
 }

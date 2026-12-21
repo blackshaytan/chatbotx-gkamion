@@ -154,7 +154,7 @@ export const TasksPage = ({ workspaceId }: TasksPageProps) => {
     )
     const restore = () => {
       const element = document.getElementById(`staff-task-${saved.taskId}`)
-      if (!(element && element.getClientRects().length)) {
+      if (!element?.getClientRects().length) {
         return false
       }
       element.scrollIntoView({ block: "center" })

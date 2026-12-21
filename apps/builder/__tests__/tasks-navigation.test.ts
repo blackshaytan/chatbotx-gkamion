@@ -5,6 +5,7 @@ import {
   changeConversation,
   compareTasks,
   inboxHref,
+  isOpenConversationTask,
   visibleConversation,
 } from "@/features/tasks/lib/task-navigation"
 
@@ -62,6 +63,24 @@ describe("changeConversation", () => {
 
   test("clears conversation and task when target is null", () => {
     expect(changeConversation(query, null)).toBe("")
+  })
+
+  test("shows only an open task with a visible target matching the active chat", () => {
+    const task = {
+      status: "todo",
+      targets: [{ type: "conversation", id: "c1", hidden: false, label: null }],
+    } as SessionTask
+    expect(isOpenConversationTask(task, "c1")).toBe(true)
+    expect(isOpenConversationTask(task, "c2")).toBe(false)
+    expect(isOpenConversationTask({ ...task, status: "done" }, "c1")).toBe(
+      false,
+    )
+    expect(
+      isOpenConversationTask(
+        { ...task, targets: [{ ...task.targets[0], hidden: true }] },
+        "c1",
+      ),
+    ).toBe(false)
   })
 })
 
