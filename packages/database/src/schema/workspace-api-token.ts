@@ -72,6 +72,10 @@ export const workspaceApiTokenModel = pgTable(
   },
   (table) => [
     unique("WorkspaceApiToken_tokenHash_key").on(table.tokenHash),
+    unique("WorkspaceApiToken_workspace_id_key").on(
+      table.workspaceId,
+      table.id,
+    ),
     index("WorkspaceApiToken_workspaceId_idx").on(table.workspaceId),
     uniqueIndex("WorkspaceApiToken_workspaceId_default_key")
       .on(table.workspaceId)

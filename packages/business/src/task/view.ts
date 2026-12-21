@@ -8,7 +8,16 @@ export type TaskTargetView = {
   label: string | null
 }
 
-export type TaskView = Omit<TaskModel, "remindedAt" | "overdueNotifiedAt"> & {
+export type TaskView = Omit<
+  TaskModel,
+  | "remindedAt"
+  | "overdueNotifiedAt"
+  | "requiresReview"
+  | "executionOverdueMs"
+  | "executionAccountedAt"
+  | "executionHistoryIncomplete"
+  | "needsNewDue"
+> & {
   watcherUserIds: string[]
   targets: TaskTargetView[]
   unreadCount?: number
@@ -84,6 +93,11 @@ export const toTaskView = (
     targets,
     remindedAt: _remindedAt,
     overdueNotifiedAt: _overdueNotifiedAt,
+    requiresReview: _requiresReview,
+    executionOverdueMs: _executionOverdueMs,
+    executionAccountedAt: _executionAccountedAt,
+    executionHistoryIncomplete: _executionHistoryIncomplete,
+    needsNewDue: _needsNewDue,
     ...fields
   } = task
   return {
