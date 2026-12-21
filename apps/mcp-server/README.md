@@ -174,7 +174,7 @@ Tool names are derived from the OpenAPI `operationId` converted to `snake_case` 
 | `tasks_list` | List tasks |
 | `tasks_create` | Create task |
 
-Other task operations (`tasks_count`, `tasks_take`, `tasks_get`, updates, watchers, `tasks_comments_list` / `tasks_comments_create` / `tasks_comments_update` / `tasks_comments_delete`, `tasks_attachments_upload` [multipart file], etc.) are reachable via `search_tools` → `call_tool`, not `tools/list`.
+Other task operations (`tasks_queue` for open tasks grouped by deadline, `tasks_count`, `tasks_take`, `tasks_get`, updates, watchers, `tasks_comments_list` / `tasks_comments_create` / `tasks_comments_update` / `tasks_comments_delete`, `tasks_attachments_upload` [multipart file], etc.) are reachable via `search_tools` → `call_tool`, not `tools/list`.
 
 Staff assistant settings (`staff_assistant_get`, `staff_assistant_update`, `staff_assistant_test`) are reachable through `search_tools` → `call_tool` with the `settings` scope. The bound token must explicitly include `chats`; it grants the assistant its own token permissions, independently of the employee's permissions.
 

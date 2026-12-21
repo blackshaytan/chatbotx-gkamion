@@ -18,7 +18,7 @@ import {
   publishTaskChanged,
   publishTaskCommentsAndTaskChanged,
 } from "../lib/task-realtime"
-import { withTaskUrl, withTaskUrls } from "../lib/task-url"
+import { withQueueUrls, withTaskUrl, withTaskUrls } from "../lib/task-url"
 import {
   countTasksPublicRequest,
   countTasksResponse,
@@ -28,6 +28,8 @@ import {
   listTaskCommentsPublicResponse,
   listTasksPublicRequest,
   listTasksPublicResponse,
+  queueTasksPublicRequest,
+  queueTasksPublicResponse,
   takeTaskPublicRequest,
   taskCommentIdPathParam,
   taskCommentPublicResource,
@@ -215,6 +217,24 @@ export const tasksPublicRouter = {
           workspaceId: context.workspace.id,
         }),
     ),
+
+  queue: workspaceTokenAuthAPI
+    .route({
+      method: "GET",
+      path: "/v1/tasks/queue",
+      summary: "List open tasks by deadline",
+      description:
+        "Returns open tasks grouped by deadline in workspace time: overdue, rest of today, tomorrow and no due date. Later dates are available via `tasks.list`. Each group includes its full total, page and pageCount. Set `bucket` to page one group; use the same bucket with `tasks.list` or `tasks.count`. Get member ids from `workspaceMembers.list` (`userId`), team ids from `inboxTeams.list`, contact ids from `contacts.list` and conversation ids from `conversations.list`.",
+      tags,
+    })
+    .input(queueTasksPublicRequest)
+    .output(queueTasksPublicResponse)
+    .errors(possibleErrorsOnListingResource)
+    .handler(async ({ context, input }) => {
+      const workspaceId = context.workspace.id
+      const queue = await taskService.queue({ ...input, workspaceId })
+      return await withQueueUrls(workspaceId, queue)
+    }),
 
   get: workspaceTokenAuthAPI
     .route({

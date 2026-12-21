@@ -22,7 +22,7 @@ import {
   publishTaskChanged,
   publishTaskCommentsAndTaskChanged,
 } from "../lib/task-realtime"
-import { withTaskUrl, withTaskUrls } from "../lib/task-url"
+import { withQueueUrls, withTaskUrl, withTaskUrls } from "../lib/task-url"
 import {
   countTasksPublicRequest,
   countTasksResponse,
@@ -32,6 +32,8 @@ import {
   listTaskCommentsPublicResponse,
   listTasksPrivateResponse,
   listTasksPublicRequest,
+  queueTasksPrivateResponse,
+  queueTasksPublicRequest,
   takeTaskPublicRequest,
   taskCommentIdPathParam,
   taskCommentPublicResource,
@@ -253,7 +255,43 @@ export const tasksAuthenticatedAPI = {
         ...rest,
         ...tabToFilter(tab, context.user.id),
         workspaceId,
+        accessScope: sessionAccessScope(context),
       })
+    }),
+
+  queue: authorizedAPI
+    .route({
+      method: "GET",
+      path: "/workspaces/{workspaceId}/tasks/queue",
+      summary: "List open tasks by deadline",
+      tags,
+    })
+    .input(
+      queueTasksPublicRequest.safeExtend({
+        ...privateListFields,
+        tab: taskTabs.default("mine"),
+      }),
+    )
+    .use(workspaceAuthorizedMidddleware, (input) => input.workspaceId)
+    .output(queueTasksPrivateResponse)
+    .handler(async ({ context, input }) => {
+      const { workspaceId, tab, ...rest } = input
+      const actor = sessionTaskActor(context)
+      const result = await taskService.queue({
+        ...rest,
+        ...tabToFilter(tab, context.user.id),
+        workspaceId,
+        accessScope: sessionAccessScope(context),
+        viewerUserId: context.user.id,
+      })
+      const queue = await withQueueUrls(workspaceId, result)
+      return {
+        ...queue,
+        groups: queue.groups.map((group) => ({
+          ...group,
+          data: group.data.map((task) => withCanDelete(task, actor)),
+        })),
+      }
     }),
 
   get: authorizedAPI

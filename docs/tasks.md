@@ -124,14 +124,15 @@ There is **no public API** for the notification center or personal notification 
 
 ## API
 
-Public operations under the `tasks` token scope: `tasks.list`, `tasks.count`, `tasks.get`, `tasks.create`, `tasks.update`, `tasks.complete`, `tasks.take`, `tasks.delete`, `tasks.addWatcher`, `tasks.removeWatcher`, `tasks.comments.list`, `tasks.comments.create`, `tasks.comments.update`, `tasks.comments.delete`, `tasks.attachments.upload`.
+Public operations under the `tasks` token scope: `tasks.queue`, `tasks.list`, `tasks.count`, `tasks.get`, `tasks.create`, `tasks.update`, `tasks.complete`, `tasks.take`, `tasks.delete`, `tasks.addWatcher`, `tasks.removeWatcher`, `tasks.comments.list`, `tasks.comments.create`, `tasks.comments.update`, `tasks.comments.delete`, `tasks.attachments.upload`.
 
-- **List / count filters** (same set): `status`, `priority`, `due`, `bucket`, `assigneeUserId`, `assigneeTeamId`, `createdByUserId`, `watcherUserId`, `teamMemberUserId` (tasks assigned to any team the member belongs to), `contactId`, `conversationId`. `tasks.list` returns `{ data, pageCount }`; `tasks.count` returns `{ total }`.
+- **Queue** — `GET /v1/tasks/queue` returns `asOf`, `timezone`, `tomorrowStart`, `nextDayStart` and four `groups` of open tasks, with or without a conversation. Each group has `bucket`, `total`, `data`, `page`, `pageCount`. Request one group with `bucket` to page it independently, e.g. `?bucket=overdue&page=2&perPage=50`. Tasks due after tomorrow are only in the list. Workspace tokens have no personal “Mine” tab: pass an explicit member or team filter.
+- **List / count filters** (same set): `status`, `priority`, `due`, `bucket`, `q` (literal substring of title or visible contact name), `assigneeUserId`, `assigneeTeamId`, `createdByUserId`, `watcherUserId`, `teamMemberUserId` (tasks assigned to any team the member belongs to), `contactId`, `conversationId`. `tasks.list` returns `{ data, pageCount }`; `tasks.count` returns `{ total }`.
 - **Due dates** use the workspace time zone. `due=today` and `due=tomorrow` select full calendar days. For open tasks only, use `bucket=overdue` (before now), `bucket=today` (now inclusive until midnight exclusive), `bucket=tomorrow` (next calendar day), or `bucket=none` (no due date). A task due earlier today matches `due=today` and `bucket=overdue`, not `bucket=today`. Do not combine `bucket` with `due` or a closed status.
 - **Take** — `POST /v1/tasks/{id}/take` with body `userId` (member who claims a team task; must belong to the assignee team). The web UI passes the signed-in member.
 - **Comments** — create accepts optional `text` (mention format above) and/or `attachments` from the upload step. Update changes `text` only. List returns newest first (comments and `system` events).
 - **Upload** — `POST /v1/tasks/{id}/attachments` multipart body (field `file`, one file, max 25 MB).
-- **Response fields** — each task includes `url` (web app link to `/space/<workspaceId>/tasks/<id>`). Each target includes `label` (contact `fullName` when the contact link is visible; otherwise `null`). Each comment attachment includes a short-lived signed `url`.
+- **Response fields** — each task includes `url` (web app link to `/space/<workspaceId>/tasks/<id>`), `commentCount`, `rescheduleCount`, `initialDueAt` and `channel` (null if hidden, missing or ambiguous). Each target includes `label` (contact `fullName` when the contact link is visible; otherwise `null`). Each comment attachment includes a short-lived signed `url`.
 
 `tasks.list` and `tasks.create` are in the MCP default tool set. `tasks.count`, `tasks.take`, comment update/delete, attachment upload, and other task operations are available via CLI commands or MCP `search_tools` → `call_tool`.
 

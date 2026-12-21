@@ -58,6 +58,7 @@ vi.mock("@/features/tasks/lib/attachment-url", () => ({
 }))
 
 const taskService = {
+  queue: vi.fn(),
   list: vi.fn(),
   count: vi.fn(),
   get: vi.fn(),
@@ -122,6 +123,7 @@ describe("registered operations", () => {
   test.each([
     ["GET", "/v1/tasks"],
     ["GET", "/v1/tasks/count"],
+    ["GET", "/v1/tasks/queue"],
     ["POST", "/v1/tasks"],
     ["GET", "/v1/tasks/{id}"],
     ["PATCH", "/v1/tasks/{id}"],
@@ -156,11 +158,16 @@ describe("registered operations", () => {
     expect(procedureFor("POST", "/v1/tasks").route.spec).toBeTypeOf("function")
   })
 
-  test("count route is registered before get so count is not captured by {id}", () => {
+  test("count and queue routes are registered before get so they are not captured by {id}", () => {
     const countIndex = capturedProcedures.findIndex(
       (procedure) =>
         procedure.route.method === "GET" &&
         procedure.route.path === "/v1/tasks/count",
+    )
+    const queueIndex = capturedProcedures.findIndex(
+      (procedure) =>
+        procedure.route.method === "GET" &&
+        procedure.route.path === "/v1/tasks/queue",
     )
     const getIndex = capturedProcedures.findIndex(
       (procedure) =>
@@ -168,11 +175,55 @@ describe("registered operations", () => {
         procedure.route.path === "/v1/tasks/{id}",
     )
     expect(countIndex).toBeGreaterThanOrEqual(0)
+    expect(queueIndex).toBeGreaterThanOrEqual(0)
     expect(getIndex).toBeGreaterThan(countIndex)
+    expect(getIndex).toBeGreaterThan(queueIndex)
   })
 })
 
 describe("handlers", () => {
+  test("queue forwards filter, attaches task urls with single tenant settings call, and excludes session fields", async () => {
+    taskService.queue.mockResolvedValue({
+      asOf: new Date(),
+      timezone: "UTC",
+      tomorrowStart: new Date(),
+      nextDayStart: new Date(),
+      groups: [
+        {
+          bucket: "overdue",
+          data: [{ id: "t-1", workspaceId: "ws-1" }],
+          total: 1,
+          page: 1,
+          pageCount: 1,
+        },
+        {
+          bucket: "today",
+          data: [{ id: "t-2", workspaceId: "ws-1" }],
+          total: 1,
+          page: 1,
+          pageCount: 1,
+        },
+      ],
+    })
+    const res = (await call("GET", "/v1/tasks/queue", {
+      perPage: 10,
+      page: 1,
+    })) as {
+      groups: { data: { url: string }[] }[]
+    }
+    expect(taskService.queue).toHaveBeenCalledWith({
+      workspaceId: "ws-1",
+      page: 1,
+      perPage: 10,
+    })
+    expect(resolveTenantSettings).toHaveBeenCalledTimes(1)
+    expect(res.groups[0]?.data[0]?.url).toBe(
+      "https://app.test/space/ws-1/tasks/t-1",
+    )
+    expect(res.groups[1]?.data[0]?.url).toBe(
+      "https://app.test/space/ws-1/tasks/t-2",
+    )
+  })
   test("create acts as the token and maps assignee and links", async () => {
     taskService.create.mockResolvedValue({ id: "t-1", workspaceId: "ws-1" })
     const created = (await call("POST", "/v1/tasks", {

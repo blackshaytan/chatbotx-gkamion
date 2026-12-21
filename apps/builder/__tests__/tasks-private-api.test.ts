@@ -89,6 +89,7 @@ vi.mock("@/features/contacts/permissions", () => ({
 }))
 
 const taskService = {
+  queue: vi.fn(),
   list: vi.fn(),
   count: vi.fn(),
   get: vi.fn(),
@@ -171,6 +172,7 @@ describe("registered operations", () => {
   test.each([
     ["GET", "/workspaces/{workspaceId}/tasks"],
     ["GET", "/workspaces/{workspaceId}/tasks/count"],
+    ["GET", "/workspaces/{workspaceId}/tasks/queue"],
     ["GET", "/workspaces/{workspaceId}/tasks/{id}"],
     ["POST", "/workspaces/{workspaceId}/tasks"],
     ["PATCH", "/workspaces/{workspaceId}/tasks/{id}"],
@@ -205,9 +207,78 @@ describe("registered operations", () => {
       ).route.successStatus,
     ).toBe(204)
   })
+
+  test("count and queue routes are registered before get so they are not captured by {id}", () => {
+    const countIndex = capturedProcedures.findIndex(
+      (p) =>
+        p.route.method === "GET" &&
+        p.route.path === "/workspaces/{workspaceId}/tasks/count",
+    )
+    const queueIndex = capturedProcedures.findIndex(
+      (p) =>
+        p.route.method === "GET" &&
+        p.route.path === "/workspaces/{workspaceId}/tasks/queue",
+    )
+    const getIndex = capturedProcedures.findIndex(
+      (p) =>
+        p.route.method === "GET" &&
+        p.route.path === "/workspaces/{workspaceId}/tasks/{id}",
+    )
+    expect(countIndex).toBeGreaterThanOrEqual(0)
+    expect(queueIndex).toBeGreaterThanOrEqual(0)
+    expect(getIndex).toBeGreaterThan(countIndex)
+    expect(getIndex).toBeGreaterThan(queueIndex)
+  })
 })
 
 describe("handlers", () => {
+  test("count forwards session accessScope and resolves myTeams tab", async () => {
+    taskService.count.mockResolvedValue({ total: 5 })
+    await call("GET", "/workspaces/{workspaceId}/tasks/count", {
+      workspaceId: "ws-1",
+      tab: "myTeams",
+    })
+    expect(taskService.count).toHaveBeenCalledWith({
+      workspaceId: "ws-1",
+      teamMemberUserId: "member-7",
+      accessScope: { restrictToAssignedUserId: "member-7" },
+    })
+  })
+
+  test("queue forwards accessScope, viewerUserId, myTeams tab, and decorates tasks with url and canDelete", async () => {
+    taskService.queue.mockResolvedValue({
+      asOf: new Date(),
+      timezone: "UTC",
+      tomorrowStart: new Date(),
+      nextDayStart: new Date(),
+      groups: [
+        {
+          bucket: "overdue",
+          data: [
+            { id: "t-1", workspaceId: "ws-1", createdByUserId: "member-7" },
+          ],
+          total: 1,
+          page: 1,
+          pageCount: 1,
+        },
+      ],
+    })
+    const res = (await call("GET", "/workspaces/{workspaceId}/tasks/queue", {
+      workspaceId: "ws-1",
+      tab: "myTeams",
+    })) as { groups: { data: { url: string; canDelete: boolean }[] }[] }
+
+    expect(taskService.queue).toHaveBeenCalledWith({
+      workspaceId: "ws-1",
+      teamMemberUserId: "member-7",
+      accessScope: { restrictToAssignedUserId: "member-7" },
+      viewerUserId: "member-7",
+    })
+    expect(res.groups[0]?.data[0]?.url).toBe(
+      "https://app.test/space/ws-1/tasks/t-1",
+    )
+    expect(res.groups[0]?.data[0]?.canDelete).toBe(true)
+  })
   test("list with tab mine applies assignee filter and session access scope", async () => {
     taskService.list.mockResolvedValue({ data: [], pageCount: 0 })
     await call("GET", "/workspaces/{workspaceId}/tasks", {

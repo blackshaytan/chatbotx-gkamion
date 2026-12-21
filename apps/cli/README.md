@@ -1215,7 +1215,10 @@ chatbotx spreadsheets headers list <id> <worksheetName>
 ### `tasks` (scope `tasks`)
 
 ```bash
-chatbotx tasks list                                  # [--status open --due overdue --assigneeUserId --teamMemberUserId ...]
+chatbotx tasks queue                                 # four groups of open tasks, with totals
+chatbotx tasks queue --bucket overdue --page 2 --perPage 50
+chatbotx tasks list                                  # [--status open --due tomorrow --assigneeUserId --teamMemberUserId ...]
+chatbotx tasks list --bucket today --q "stock"       # remainder of today; title or visible contact name
 chatbotx tasks count                                 # same filters as list; returns { total }
 chatbotx tasks create --title "..." --assigneeUserId <userId>   # or --assigneeTeamId; [--conversationId --messageId]
 chatbotx tasks get <id>

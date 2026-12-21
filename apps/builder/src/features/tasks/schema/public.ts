@@ -49,6 +49,13 @@ export const taskPublicResource = z.object({
   status: taskStatuses,
   priority: taskPriorities,
   dueAt: z.date().nullable(),
+  initialDueAt: z.date().nullable().describe("First known due date."),
+  rescheduleCount: z.number().int().nonnegative(),
+  commentCount: z.number().int().nonnegative(),
+  channel: z
+    .string()
+    .nullable()
+    .describe("Channel of a visible conversation, if unambiguous."),
   remindAt: z.date().nullable(),
   assigneeUserId: z.string().nullable(),
   assigneeTeamId: z.string().nullable(),
@@ -142,6 +149,15 @@ export const updateTaskPublicRequest = taskIdPathParam.extend({
 })
 
 export const taskFilterFields = {
+  q: z
+    .string()
+    .trim()
+    .min(1)
+    .max(TASK_LIMITS.maxTitleLength)
+    .optional()
+    .describe(
+      "Search task titles and visible contact names by literal substring.",
+    ),
   status: z
     .enum([...taskStatusValues, "open"])
     .optional()
@@ -191,6 +207,15 @@ export const listTasksPublicRequest = withPublicPaging(
 export const countTasksPublicRequest = z
   .object(taskFilterFields)
   .refine(isValidTaskBucketFilter, bucketError)
+
+export const queueTasksPublicRequest = withPublicPaging(
+  z
+    .object(taskFilterFields)
+    .omit({ q: true, due: true, status: true, priority: true }),
+).refine(({ page, bucket }) => page === 1 || Boolean(bucket), {
+  path: ["page"],
+  message: "Select a queue bucket before paging.",
+})
 
 export const countTasksResponse = z.object({ total: z.number().int() })
 
@@ -270,6 +295,24 @@ export const taskPrivateResource = taskPublicResource.extend({
 })
 
 export const listTasksPrivateResponse = publicListResponse(taskPrivateResource)
+
+const queueResponse = <T extends z.ZodType>(resource: T) =>
+  z.object({
+    asOf: z.date(),
+    timezone: z.string(),
+    tomorrowStart: z.date(),
+    nextDayStart: z.date(),
+    groups: z.array(
+      publicListResponse(resource).extend({
+        bucket: taskBuckets,
+        total: z.number().int().nonnegative(),
+        page: z.number().int().positive(),
+      }),
+    ),
+  })
+
+export const queueTasksPublicResponse = queueResponse(taskPublicResource)
+export const queueTasksPrivateResponse = queueResponse(taskPrivateResource)
 
 export const listTaskCommentsPublicRequest = withPublicPaging(taskIdPathParam)
 
