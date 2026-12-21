@@ -10,6 +10,7 @@ vi.mock("@chatbotx.io/database/client", () => {
 import {
   sessionTaskAccessScope,
   sessionTaskActor,
+  sessionTaskPrincipal,
   tabToFilter,
 } from "@/features/tasks/lib/session"
 
@@ -88,5 +89,37 @@ describe("sessionTaskAccessScope", () => {
         userId: "7",
       }),
     ).toEqual({ restrictToAssignedUserId: "7" })
+  })
+})
+
+describe("sessionTaskPrincipal", () => {
+  test("derives principal from session context with tokenId null", () => {
+    expect(
+      sessionTaskPrincipal({
+        user: { id: "7" },
+        workspace: { id: "ws-1" },
+        isSupportSession: false,
+      }),
+    ).toEqual({
+      workspaceId: "ws-1",
+      userId: "7",
+      tokenId: null,
+      support: false,
+    })
+  })
+
+  test("flags support session in principal", () => {
+    expect(
+      sessionTaskPrincipal({
+        user: { id: "admin-9" },
+        workspace: { id: "ws-1" },
+        isSupportSession: true,
+      }),
+    ).toEqual({
+      workspaceId: "ws-1",
+      userId: "admin-9",
+      tokenId: null,
+      support: true,
+    })
   })
 })
