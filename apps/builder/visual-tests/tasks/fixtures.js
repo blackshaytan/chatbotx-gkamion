@@ -4,6 +4,9 @@ const members = [{ userId: user.id, user }]
 const options = [{ value: "u_1", label: user.name }]
 const memberGroups = [{ heading: "Менеджеры", options }]
 export const authClient = { useSession: () => ({ data: { user } }) }
+export const useTenantSettings = () => ({
+  storageUrl: "https://tasks.test/storage",
+})
 export const useWorkspaceId = () => "1"
 export const useWorkspaceMembers = () => ({ data: members })
 export const useInboxTeams = () => ({ data: [] })

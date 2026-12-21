@@ -7,6 +7,7 @@ import {
 } from "@chatbotx.io/database/partials"
 import { cn } from "@chatbotx.io/ui/lib/utils"
 import { isPast, isToday, isTomorrow } from "date-fns"
+import { ClockAlertIcon } from "lucide-react"
 import { useFormatter, useTranslations } from "next-intl"
 
 type TaskDueLabelProps = {
@@ -62,9 +63,17 @@ export const TaskDueLabel = ({
 
   return (
     <time
-      className={cn("font-medium", group && bucketColor[group])}
+      className={cn(
+        "font-medium",
+        group && bucketColor[group],
+        group === "overdue" &&
+          "inline-flex max-w-full items-center gap-1 rounded-md bg-red-50 px-1.5 py-1 align-middle font-semibold text-red-800 dark:bg-red-950/60 dark:text-red-200",
+      )}
       dateTime={dueAt.toISOString()}
     >
+      {group === "overdue" && (
+        <ClockAlertIcon aria-hidden="true" className="size-3.5 shrink-0" />
+      )}
       {group && `${t(bucketLabel[group])} · `}
       {formatter.dateTime(dueAt, {
         dateStyle:

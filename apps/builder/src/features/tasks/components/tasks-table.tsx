@@ -13,6 +13,7 @@ import { TaskActions } from "./task-actions"
 import { TaskAssigneeLabel } from "./task-assignee-label"
 import { TaskDueLabel } from "./task-due-label"
 import { TaskPriorityBadge } from "./task-priority-badge"
+import { TaskQueueCard } from "./task-queue-card"
 import { TaskUnreadBadge } from "./task-unread-badge"
 
 type Task = z.infer<typeof taskPrivateResource>
@@ -54,7 +55,7 @@ export const TasksTable = ({
         cell: ({ row }) => (
           <Button
             className="h-auto max-w-72 justify-start whitespace-normal p-0 text-start"
-            id={`staff-task-${row.original.id}`}
+            id={`staff-task-row-${row.original.id}`}
             onClick={() => onTaskSelect(row.original)}
             variant="link"
           >
@@ -172,5 +173,18 @@ export const TasksTable = ({
     )
   }
 
-  return <DataTable labels={{ noResults: t("empty") }} table={table} />
+  return (
+    <DataTable
+      labels={{ noResults: t("empty") }}
+      mobileCard={({ original }) => (
+        <TaskQueueCard
+          onDetails={onDetails}
+          onOpen={onTaskSelect}
+          task={original}
+          workspaceId={workspaceId}
+        />
+      )}
+      table={table}
+    />
+  )
 }

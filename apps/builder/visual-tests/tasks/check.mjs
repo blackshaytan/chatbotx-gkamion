@@ -14,6 +14,17 @@ await run(async ({ page, width, capture }) => {
   const sections = await page.locator("section:visible").count()
   assert.equal(sections, width === 390 ? 1 : 4)
   assert.equal(await page.locator("#staff-task-12").count(), 0, "Нет задачи 12")
+
+  const task1 = page.locator("#staff-task-1")
+  assert.equal(
+    await task1.locator('[data-slot="avatar-fallback"]').innerText(),
+    "АС",
+    "Инициалы АС",
+  )
+  const wa = task1.getByText("WhatsApp").locator("..")
+  assert((await wa.locator("svg").count()) > 0, "WhatsApp + svg")
+  assert((await task1.locator("time svg").count()) > 0, "time svg просрочки")
+
   const queueOverflow = await overflow(page)
   await capture("queue")
 
@@ -82,14 +93,35 @@ await run(async ({ page, width, capture }) => {
     .locator("section")
     .filter({ has: page.locator("h2", { hasText: "Сегодня" }) })
   await todaySection.getByRole("button", { name: "Все" }).click()
-  await page.waitForSelector("tbody tr")
+
+  const mobile = width === 390
+  const cards = page.locator("[data-slot=data-table-cards] article:visible")
+  const rows = page.locator("tbody tr:visible")
+  await (mobile ? cards : rows).first().waitFor()
+  assert.equal(await cards.count(), mobile ? 3 : 0)
+  assert.equal(await rows.count(), mobile ? 0 : 3)
+  for (const name of ["Приоритет", "Срок"]) {
+    const trigger = page.getByRole("combobox", { name, exact: true })
+    assert.equal((await trigger.innerText()).trim(), name)
+  }
+
   await page.evaluate(() => window.scrollTo(0, 0))
-  assert.equal(
-    await page.locator("tbody tr").count(),
-    3,
-    "Ровно 3 задачи в таблице",
-  )
   await capture("list")
+
+  if (mobile) {
+    await page.locator("#staff-task-4 button").first().click()
+    await page.waitForURL(
+      (u) =>
+        u.pathname.endsWith("/inbox") && u.searchParams.get("task") === "4",
+    )
+    await page.getByRole("button", { name: "К задачам" }).click()
+    await page.waitForURL(
+      (u) =>
+        u.searchParams.get("view") === "list" &&
+        u.searchParams.get("bucket") === "today",
+    )
+    await page.locator("#staff-task-4").waitFor()
+  }
 
   // Проверка переполнения в самом конце после всех скриншотов
   const listOverflow = await overflow(page)

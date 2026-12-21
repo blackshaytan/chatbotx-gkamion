@@ -1,10 +1,11 @@
 "use client"
 
-import type { TaskBucket } from "@chatbotx.io/database/partials"
+import { channelTypes, type TaskBucket } from "@chatbotx.io/database/partials"
 import { Button } from "@chatbotx.io/ui/components/ui/button"
 import { cn } from "@chatbotx.io/ui/lib/utils"
 import { CalendarClockIcon, MessageSquareIcon } from "lucide-react"
 import { useTranslations } from "next-intl"
+import { InboxIcon } from "@/features/inboxes/components/inbox-icon"
 import type { SessionTask } from "../lib/task-actions"
 import { visibleConversation } from "../lib/task-navigation"
 import { TaskActions } from "./task-actions"
@@ -16,8 +17,8 @@ import { TaskUnreadBadge } from "./task-unread-badge"
 type Props = {
   workspaceId: string
   task: SessionTask
-  bucket: TaskBucket
-  timezone: string
+  bucket?: TaskBucket
+  timezone?: string
   onOpen: (task: SessionTask) => void
   onDetails: (id: string) => void
 }
@@ -32,13 +33,18 @@ export const TaskQueueCard = ({
 }: Props) => {
   const t = useTranslations("tasks")
   const chat = visibleConversation(task.targets)
+  const channel =
+    chat && channelTypes.options.find((value) => value === task.channel)
   const client = task.targets.find(
     (target) => target.type === "contact" && !target.hidden,
   )?.label
   return (
     <article
       className={cn(
-        "relative space-y-3 rounded-lg border bg-card p-3 text-card-foreground text-sm shadow-xs transition-colors focus-within:border-primary hover:border-primary/50",
+        "relative min-w-0 rounded-lg border bg-card p-3 text-card-foreground text-sm shadow-xs transition-colors focus-within:border-primary hover:border-primary/50",
+        bucket ? "space-y-3" : "space-y-2",
+        bucket === "overdue" &&
+          "border-s-4 border-s-red-600 dark:border-s-red-400",
         !chat && "border-dashed",
       )}
       id={`staff-task-${task.id}`}
@@ -60,15 +66,25 @@ export const TaskQueueCard = ({
         >
           {task.title}
         </button>
-        {client && <p className="truncate text-muted-foreground">{client}</p>}
-        <p className="flex items-center gap-1.5 text-muted-foreground text-xs">
-          {chat ? (
+        <div className="flex items-center gap-1.5 text-muted-foreground text-xs">
+          {channel && (
+            <InboxIcon
+              channel={channel}
+              size="small"
+              wrapperClassName="shrink-0 gap-1"
+            />
+          )}
+          {chat && !channel && (
             <>
               <MessageSquareIcon aria-hidden="true" className="size-3.5" />
-              {task.channel ?? t("fields.conversation")}
+              {t("fields.conversation")}
             </>
-          ) : (
-            t("views.noChat")
+          )}
+          {!chat && <span className="shrink-0">{t("views.noChat")}</span>}
+          {client && (
+            <span className="truncate border-s ps-1.5 text-foreground">
+              {client}
+            </span>
           )}
           {task.rescheduleCount > 0 && (
             <span
@@ -80,7 +96,7 @@ export const TaskQueueCard = ({
               {task.rescheduleCount}
             </span>
           )}
-        </p>
+        </div>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="min-w-0 truncate">
@@ -103,7 +119,7 @@ export const TaskQueueCard = ({
         </Button>
         <TaskActions
           compact
-          showStatus={false}
+          showStatus={!bucket}
           task={task}
           workspaceId={workspaceId}
         />

@@ -153,8 +153,10 @@ export const TasksPage = ({ workspaceId }: TasksPageProps) => {
       window.location.href,
     )
     const restore = () => {
-      const element = document.getElementById(`staff-task-${saved.taskId}`)
-      if (!element?.getClientRects().length) {
+      const element = ["staff-task", "staff-task-row"]
+        .map((prefix) => document.getElementById(`${prefix}-${saved.taskId}`))
+        .find((node) => node?.getClientRects().length)
+      if (!element) {
         return false
       }
       element.scrollIntoView({ block: "center" })
@@ -419,7 +421,11 @@ export const TasksPage = ({ workspaceId }: TasksPageProps) => {
               value={priority ?? CLEAR_VALUE}
             >
               <SelectTrigger aria-label={t("fields.priority")}>
-                <SelectValue placeholder={t("fields.priority")} />
+                <SelectValue>
+                  {priority
+                    ? t(priorityLabelKeyByPriority[priority])
+                    : t("fields.priority")}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {priorityItems.map((item) => (
@@ -436,7 +442,9 @@ export const TasksPage = ({ workspaceId }: TasksPageProps) => {
               value={due ?? CLEAR_VALUE}
             >
               <SelectTrigger aria-label={t("fields.dueAt")}>
-                <SelectValue placeholder={t("fields.dueAt")} />
+                <SelectValue>
+                  {due ? t(dueLabelKeyByDue[due]) : t("fields.dueAt")}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {dueItems.map((item) => (

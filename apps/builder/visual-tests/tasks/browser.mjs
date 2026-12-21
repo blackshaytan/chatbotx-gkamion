@@ -22,6 +22,7 @@ const { outputFiles } = await build({
   alias: {
     "@/lib/orpc/query": fixture,
     "@/lib/auth/auth-client": fixture,
+    "@/features/tenant": fixture,
     "@/features/users/provider/user-hook": fixture,
     "@/hooks/routing": fixture,
     "next/navigation": fixture,
