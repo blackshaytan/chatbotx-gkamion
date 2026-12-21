@@ -22,7 +22,11 @@ import {
 } from "@chatbotx.io/database/repositories"
 import { BaseService } from "../base.service"
 import type { ContactAccessScope } from "../contact/service"
-import { notFoundException, validationException } from "../errors"
+import {
+  ChatbotXException,
+  notFoundException,
+  validationException,
+} from "../errors"
 import {
   resolveTaskAttachments,
   uploadTaskAttachment,
@@ -41,6 +45,8 @@ import {
   buildTaskChangeEvents,
   buildTaskUpdateSet,
   encodeAssignee,
+  prepareTaskPatch,
+  requireTaskText,
 } from "./changes"
 import { queueWindow, resolveTaskDueWindow } from "./due-window"
 import {
@@ -80,6 +86,15 @@ export type CreateTaskInput = {
 }
 
 export type TaskAccessScope = ContactAccessScope & { hideTargets?: boolean }
+
+type TaskWrite = {
+  workspaceId: string
+  id: string
+  actor: TaskActor
+  accessScope?: TaskAccessScope
+}
+
+type TaskEdit = TaskWrite & { patch: TaskPatch; reason?: string }
 
 export type ListTasksInput = {
   workspaceId: string
@@ -302,83 +317,118 @@ class TaskService extends BaseService {
     return { total }
   }
 
-  async take(input: {
-    workspaceId: string
-    id: string
-    userId: string
-    actor: TaskActor
-    accessScope?: TaskAccessScope
-  }): Promise<TaskView> {
-    const { workspaceId, id, userId, actor } = input
-    const task = await this.findOrFail({ workspaceId, id })
+  async take(input: TaskWrite & { userId: string }): Promise<TaskView> {
+    return await this.transition(
+      {
+        ...input,
+        patch: { assignee: { type: "user", userId: input.userId } },
+      },
+      { takeUserId: input.userId },
+    )
+  }
+
+  private async assertCanTake(
+    task: TaskWithRelations,
+    actor: TaskActor,
+    userId: string,
+    tx: DatabaseClient,
+  ) {
+    if (actor.kind === "user" && actor.userId !== userId && !actor.isOwner) {
+      throw taskForbiddenException()
+    }
     if (!task.assigneeTeamId) {
-      throw validationException(
-        "assigneeTeamId",
+      throw new ChatbotXException(
         "Task is not assigned to a team",
+        "CONFLICT",
+        409,
       )
     }
+    if (!isOpenStatus(task.status)) {
+      throw new ChatbotXException("Task is closed", "CONFLICT", 409)
+    }
     const teamMemberIds = await inboxTeamMemberRepository.listUserIdsByTeamId({
-      workspaceId,
+      workspaceId: task.workspaceId,
       inboxTeamId: task.assigneeTeamId,
+      tx,
     })
     if (!teamMemberIds.includes(userId)) {
       throw validationException("userId", "Member is not in the assignee team")
     }
-    if (actor.kind === "user" && actor.userId !== userId && !actor.isOwner) {
-      throw taskForbiddenException()
-    }
-    return await this.update({
-      workspaceId,
-      id,
-      actor,
-      patch: { assignee: { type: "user", userId } },
-      accessScope: input.accessScope,
-    })
   }
 
-  async update(input: {
-    workspaceId: string
-    id: string
-    actor: TaskActor
-    patch: TaskPatch
-    accessScope?: TaskAccessScope
-  }): Promise<TaskView> {
-    const { workspaceId, id, actor, patch } = input
-    const task = await this.findOrFail({ workspaceId, id })
-    await this.assertCanModify(workspaceId, task, actor)
-    if (patch.assignee) {
-      await this.assertAssignable(workspaceId, patch.assignee)
-    }
-    assertRemindBeforeDue(
-      patch.remindAt === undefined ? task.remindAt : patch.remindAt,
-      patch.dueAt === undefined ? task.dueAt : patch.dueAt,
-    )
+  async update(input: TaskEdit): Promise<TaskView> {
+    return await this.transition(input)
+  }
 
-    const set = buildTaskUpdateSet(task, patch, new Date())
-    const events = buildTaskChangeEvents(task, patch, actorUserId(actor))
-    if (Object.keys(set).length > 0) {
-      await db.transaction(async (tx) => {
-        await taskRepository.update({ workspaceId, id, set, tx })
-        if (set.assigneeUserId) {
-          await this.addWatcherRows({
-            taskId: id,
-            threadId: task.threadId,
-            userIds: [set.assigneeUserId],
-            tx,
-          })
-        }
+  async complete(input: TaskWrite & { result?: string }): Promise<TaskView> {
+    return await this.transition(
+      { ...input, patch: { status: "done" } },
+      { result: input.result },
+    )
+  }
+
+  private async transition(
+    input: TaskEdit,
+    options: { takeUserId?: string; result?: string } = {},
+  ): Promise<TaskView> {
+    const { workspaceId, id, actor } = input
+    const change = await db.transaction(async (tx) => {
+      const task = await this.findOrFail({ workspaceId, id }, tx)
+      if (options.takeUserId === undefined) {
+        await this.assertCanModify(workspaceId, task, actor, tx)
+      } else {
+        await this.assertCanTake(task, actor, options.takeUserId, tx)
+      }
+      if (input.patch.assignee) {
+        await this.assertAssignable(workspaceId, input.patch.assignee, tx)
+      }
+      const result =
+        input.patch.status === "done" &&
+        (actor.kind === "user" || options.result !== undefined)
+          ? requireTaskText("result", options.result)
+          : null
+      const now = new Date()
+      const patch = prepareTaskPatch(task, input.patch, now, input.reason)
+      const set = buildTaskUpdateSet(task, patch, now)
+      if (Object.keys(set).length === 0) {
+        return null
+      }
+      const byUserId = actorUserId(actor)
+      const events = buildTaskChangeEvents(task, patch, byUserId)
+      if (set.status === "done" && result) {
+        events.push({ type: "result", from: task.status, to: "done", byUserId })
+      }
+      await taskRepository.update({ workspaceId, id, set, tx })
+      if (set.assigneeUserId) {
+        await this.addWatcherRows({
+          taskId: id,
+          threadId: task.threadId,
+          userIds: [set.assigneeUserId],
+          tx,
+        })
+      }
+      if (events.length) {
+        const text = { result, due: input.reason?.trim() }
         await internalThreadRepository.insertMessages({
           rows: events.map((event) =>
             systemMessageRow({
               workspaceId,
               threadId: task.threadId,
               event,
+              text:
+                event.type === "due" || event.type === "result"
+                  ? text[event.type]
+                  : null,
               authorLabel: actorLabel(actor),
             }),
           ),
           tx,
         })
-      })
+      }
+      return { task, set, events }
+    })
+    if (change) {
+      const { task, set, events } = change
       await this.audit("update", `updated a task (#${id})`)
       await notifyTaskSafeLazy(async () => {
         const notifyEvents = await buildNotifyEventsFromChanges({
@@ -394,7 +444,7 @@ class TaskService extends BaseService {
           workspaceId,
           task: {
             id,
-            title: patch.title ?? task.title,
+            title: input.patch.title ?? task.title,
             assigneeUserId:
               set.assigneeUserId === undefined
                 ? task.assigneeUserId
@@ -413,15 +463,6 @@ class TaskService extends BaseService {
       })
     }
     return await this.get({ workspaceId, id, accessScope: input.accessScope })
-  }
-
-  async complete(input: {
-    workspaceId: string
-    id: string
-    actor: TaskActor
-    accessScope?: TaskAccessScope
-  }): Promise<TaskView> {
-    return await this.update({ ...input, patch: { status: "done" } })
   }
 
   async delete(input: {
@@ -812,14 +853,17 @@ class TaskService extends BaseService {
     })
   }
 
-  private async findOrFail(input: {
-    workspaceId: string
-    id: string
-  }): Promise<TaskWithRelations> {
-    const task = await taskRepository.findById({
-      workspaceId: input.workspaceId,
-      id: input.id,
-    })
+  private async findOrFail(
+    input: {
+      workspaceId: string
+      id: string
+    },
+    lockTx?: DatabaseClient,
+  ): Promise<TaskWithRelations> {
+    const key = { workspaceId: input.workspaceId, id: input.id }
+    const task = await taskRepository.findById(
+      lockTx ? { ...key, tx: lockTx, forUpdate: true } : key,
+    )
     if (!task) {
       throw notFoundException("Task not found")
     }
@@ -1006,12 +1050,14 @@ class TaskService extends BaseService {
     workspaceId: string,
     task: TaskWithRelations,
     actor: TaskActor,
+    tx?: DatabaseClient,
   ): Promise<void> {
     const assigneeTeamMemberIds =
       actor.kind === "user" && task.assigneeTeamId
         ? await inboxTeamMemberRepository.listUserIdsByTeamId({
             workspaceId,
             inboxTeamId: task.assigneeTeamId,
+            tx,
           })
         : []
     if (!canModifyTask({ actor, task, assigneeTeamMemberIds })) {
@@ -1022,11 +1068,13 @@ class TaskService extends BaseService {
   private async assertAssignable(
     workspaceId: string,
     assignee: TaskAssignee,
+    tx?: DatabaseClient,
   ): Promise<void> {
     if (assignee.type === "user") {
       const [member] = await taskRepository.listMemberUserIds({
         workspaceId,
         userIds: [assignee.userId],
+        tx,
       })
       if (!member) {
         throw validationException(
@@ -1039,6 +1087,7 @@ class TaskService extends BaseService {
     const [team] = await taskRepository.listTeamIds({
       workspaceId,
       teamIds: [assignee.teamId],
+      tx,
     })
     if (!team) {
       throw validationException("assigneeTeamId", "Team not found")

@@ -9406,6 +9406,7 @@
       "empty": "No comments yet",
       "system": {
         "created": "Task created",
+        "result": "任務結果",
         "status": "Status changed from {from} to {to}",
         "due": "Due date changed from {from} to {to}",
         "assignee": "Assignee changed from {from} to {to}",

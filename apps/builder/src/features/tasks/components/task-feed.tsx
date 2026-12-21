@@ -45,6 +45,7 @@ const priorityLabelKeyByPriority = {
 const systemEventKeyByType = {
   created: "feed.system.created",
   status: "feed.system.status",
+  result: "feed.system.result",
   due: "feed.system.due",
   assignee: "feed.system.assignee",
   priority: "feed.system.priority",
@@ -168,12 +169,28 @@ export const TaskFeed = ({ taskId, workspaceId }: TaskFeedProps) => {
               return (
                 <div className="space-y-1" key={item.id}>
                   {item.kind === "system" && event ? (
-                    <p className="text-muted-foreground text-sm">
-                      {t(systemEventKeyByType[event.type], {
-                        from: resolveEventValue(event.from),
-                        to: resolveEventValue(event.to),
-                      })}
-                    </p>
+                    <div className="space-y-1 text-sm">
+                      <p className="text-muted-foreground">
+                        {t(systemEventKeyByType[event.type], {
+                          from: resolveEventValue(event.from),
+                          to: resolveEventValue(event.to),
+                        })}
+                      </p>
+                      {item.text ? (
+                        <>
+                          <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                            {item.text}
+                          </p>
+                          <p className="text-muted-foreground text-xs">
+                            {author} ·{" "}
+                            {formatter.dateTime(item.createdAt, {
+                              dateStyle: "medium",
+                              timeStyle: "short",
+                            })}
+                          </p>
+                        </>
+                      ) : null}
+                    </div>
                   ) : (
                     <CommentItem
                       comment={{ ...item, authorLabel: author }}

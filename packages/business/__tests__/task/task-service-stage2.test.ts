@@ -332,11 +332,7 @@ describe("taskService.take", () => {
     expect(repo.task.update).not.toHaveBeenCalled()
   })
 
-  test("assigns the task to the user via update", async () => {
-    const updateSpy = vi
-      .spyOn(taskService, "update")
-      .mockResolvedValue({} as never)
-
+  test("assigns task to user and locks row in tx", async () => {
     await taskService.take({
       workspaceId: "ws-1",
       id: "t-1",
@@ -344,12 +340,41 @@ describe("taskService.take", () => {
       actor: { kind: "user", userId: "u-taker", isOwner: false },
     })
 
-    expect(updateSpy).toHaveBeenCalledWith({
+    expect(repo.task.findById).toHaveBeenCalledWith({
       workspaceId: "ws-1",
       id: "t-1",
-      actor: { kind: "user", userId: "u-taker", isOwner: false },
-      patch: { assignee: { type: "user", userId: "u-taker" } },
+      tx: "tx",
+      forUpdate: true,
     })
+    expect(repo.teamMembers.listUserIdsByTeamId).toHaveBeenCalledWith({
+      workspaceId: "ws-1",
+      inboxTeamId: "team-1",
+      tx: "tx",
+    })
+    expect(repo.task.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: "ws-1",
+        id: "t-1",
+        tx: "tx",
+        set: expect.objectContaining({ assigneeUserId: "u-taker" }),
+      }),
+    )
+  })
+
+  test("rejects taking a closed task", async () => {
+    repo.task.findById.mockResolvedValue(
+      storedTask({ status: "done", assigneeTeamId: "team-1" }),
+    )
+
+    await expect(
+      taskService.take({
+        workspaceId: "ws-1",
+        id: "t-1",
+        userId: "u-taker",
+        actor: { kind: "user", userId: "u-taker", isOwner: false },
+      }),
+    ).rejects.toThrow()
+    expect(repo.task.update).not.toHaveBeenCalled()
   })
 })
 

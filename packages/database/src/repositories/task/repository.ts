@@ -316,12 +316,29 @@ class TaskRepository {
     await tx.insert(taskTargetModel).values(rows)
   }
 
-  async findById(props: {
-    workspaceId: string
-    id: string
-    tx?: DatabaseClient
-  }): Promise<TaskWithRelations | undefined> {
+  async findById(
+    props: {
+      workspaceId: string
+      id: string
+    } & (
+      | { tx: DatabaseClient; forUpdate: true }
+      | { tx?: DatabaseClient; forUpdate?: false }
+    ),
+  ): Promise<TaskWithRelations | undefined> {
     const { workspaceId, id, tx = db } = props
+    if (props.forUpdate) {
+      // Lock just the parent row before loading its relations in the same transaction.
+      const [locked] = await tx
+        .select({ id: taskModel.id })
+        .from(taskModel)
+        .where(
+          and(eq(taskModel.workspaceId, workspaceId), eq(taskModel.id, id)),
+        )
+        .for("update")
+      if (!locked) {
+        return
+      }
+    }
     return await tx.query.taskModel.findFirst({
       where: { workspaceId, id },
       with: withRelations,

@@ -72,6 +72,7 @@ export const isValidTaskBucketFilter = (input: {
 export const taskSystemEventTypes = z.enum([
   "created",
   "status",
+  "result",
   "due",
   "assignee",
   "priority",

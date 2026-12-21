@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
 const repo = vi.hoisted(() => ({
+  notify: vi.fn(),
   task: {
     findWorkspace: vi.fn(),
     listMemberUserIds: vi.fn(),
@@ -54,7 +55,7 @@ vi.mock("../../src/notification/service", () => ({
     deleteForTask: vi.fn(),
     notifyTask: vi.fn(),
   },
-  notifyTaskSafeLazy: vi.fn(),
+  notifyTaskSafeLazy: repo.notify,
   formatCommentExcerpt: (text: string) => text,
 }))
 
@@ -236,21 +237,55 @@ describe("taskService.create", () => {
 })
 
 describe("taskService.update", () => {
+  test("records the reason only on the due event and clears the linked reminder", async () => {
+    const dueAt = new Date("2025-03-01T16:00Z")
+    repo.task.findById.mockResolvedValue(
+      storedTask({ dueAt, remindAt: new Date("2025-03-01T15:00Z") }),
+    )
+    await taskService.update({
+      workspaceId: "ws-1",
+      id: "t-1",
+      actor: API,
+      patch: { dueAt: null, priority: "high" },
+      reason: "  waiting for pricing  ",
+    })
+    expect(repo.task.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        set: expect.objectContaining({ dueAt: null, remindAt: null }),
+        tx: "tx",
+      }),
+    )
+    expect(repo.thread.insertMessages).toHaveBeenCalledWith({
+      tx: "tx",
+      rows: [
+        expect.objectContaining({
+          text: "waiting for pricing",
+          systemEvent: {
+            type: "due",
+            from: dueAt.toISOString(),
+            to: null,
+            byUserId: null,
+          },
+        }),
+        expect.objectContaining({ text: null }),
+      ],
+    })
+  })
+
   test("writes the changed columns and one system message per change", async () => {
     await taskService.update({
       workspaceId: "ws-1",
       id: "t-1",
       actor: { kind: "user", userId: "u-1", isOwner: false },
-      patch: { status: "done", priority: "high" },
+      patch: { status: "in_progress", priority: "high" },
     })
 
     expect(repo.task.update).toHaveBeenCalledWith({
       workspaceId: "ws-1",
       id: "t-1",
       set: expect.objectContaining({
-        status: "done",
+        status: "in_progress",
         priority: "high",
-        completedAt: expect.any(Date),
       }),
       tx: "tx",
     })
@@ -260,7 +295,7 @@ describe("taskService.update", () => {
           systemEvent: {
             type: "status",
             from: "todo",
-            to: "done",
+            to: "in_progress",
             byUserId: "u-1",
           },
         }),
@@ -275,6 +310,18 @@ describe("taskService.update", () => {
       ],
       tx: "tx",
     })
+  })
+
+  test("update done from user without result rejects on field result", async () => {
+    await expect(
+      taskService.update({
+        workspaceId: "ws-1",
+        id: "t-1",
+        actor: { kind: "user", userId: "u-1", isOwner: false },
+        patch: { status: "done" },
+      }),
+    ).rejects.toThrow(expect.objectContaining({ field: "result" }))
+    expect(repo.task.update).not.toHaveBeenCalled()
   })
 
   test("forbids a member who is neither author, assignee nor owner", async () => {
@@ -353,6 +400,106 @@ describe("taskService.update", () => {
         patch: {},
       }),
     ).rejects.toThrow("Task not found")
+  })
+})
+
+describe("taskService.complete", () => {
+  test.each([
+    "   ",
+    "a".repeat(10_001),
+  ])("rejects invalid API result %#", async (result) => {
+    await expect(
+      taskService.complete({
+        workspaceId: "ws-1",
+        id: "t-1",
+        actor: API,
+        result,
+      }),
+    ).rejects.toThrow(expect.objectContaining({ field: "result" }))
+    expect(repo.task.update).not.toHaveBeenCalled()
+    expect(repo.thread.insertMessages).not.toHaveBeenCalled()
+  })
+
+  test("does not notify if the feed insert fails", async () => {
+    repo.thread.insertMessages.mockRejectedValueOnce(new Error("feed failed"))
+    await expect(
+      taskService.complete({
+        workspaceId: "ws-1",
+        id: "t-1",
+        actor: API,
+        result: "saved",
+      }),
+    ).rejects.toThrow("feed failed")
+    expect(repo.notify).not.toHaveBeenCalled()
+  })
+
+  test("complete with result from user writes trimmed system text and result event in same tx as status", async () => {
+    await taskService.complete({
+      workspaceId: "ws-1",
+      id: "t-1",
+      actor: { kind: "user", userId: "u-1", isOwner: false },
+      result: "  completed work  ",
+    })
+
+    expect(repo.task.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        set: expect.objectContaining({
+          status: "done",
+          completedAt: expect.any(Date),
+        }),
+        tx: "tx",
+      }),
+    )
+    expect(repo.thread.insertMessages).toHaveBeenCalledWith({
+      rows: [
+        expect.objectContaining({
+          kind: "system",
+          systemEvent: expect.objectContaining({
+            type: "status",
+            to: "done",
+            byUserId: "u-1",
+          }),
+        }),
+        expect.objectContaining({
+          kind: "system",
+          text: "completed work",
+          systemEvent: expect.objectContaining({
+            type: "result",
+            to: "done",
+            byUserId: "u-1",
+          }),
+        }),
+      ],
+      tx: "tx",
+    })
+  })
+
+  test("complete without result from API token succeeds", async () => {
+    await taskService.complete({
+      workspaceId: "ws-1",
+      id: "t-1",
+      actor: API,
+    })
+
+    expect(repo.task.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        set: expect.objectContaining({ status: "done" }),
+      }),
+    )
+  })
+
+  test("repeated complete on already done task does not write changes", async () => {
+    repo.task.findById.mockResolvedValue(storedTask({ status: "done" }))
+
+    await taskService.complete({
+      workspaceId: "ws-1",
+      id: "t-1",
+      actor: { kind: "user", userId: "u-1", isOwner: false },
+      result: "already done",
+    })
+
+    expect(repo.task.update).not.toHaveBeenCalled()
+    expect(repo.thread.insertMessages).not.toHaveBeenCalled()
   })
 })
 

@@ -1,0 +1,282 @@
+// @vitest-environment node
+
+import { db, eq, inArray } from "@chatbotx.io/database/client"
+import { internalThreadRepository } from "@chatbotx.io/database/repositories"
+import {
+  inboxTeamMemberModel,
+  inboxTeamModel,
+  internalMessageModel,
+  internalThreadModel,
+  taskModel,
+  userModel,
+  workspaceMemberModel,
+  workspaceModel,
+} from "@chatbotx.io/database/schema"
+import { createId } from "@chatbotx.io/utils"
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest"
+import { taskService } from "../../src/task/service"
+
+const ALLOWED_TEST_HOSTNAMES = new Set([
+  "localhost",
+  "127.0.0.1",
+  "postgres",
+  "db",
+  "test-db",
+])
+
+const canRunTaskTransitionDbTests = (): boolean => {
+  if (process.env.RUN_TASK_TRANSITION_DB_TESTS !== "1") {
+    return false
+  }
+  const url = process.env.DATABASE_URL
+  if (!url) {
+    return false
+  }
+  try {
+    const parsed = new URL(url)
+    if (parsed.port === "1") {
+      return false
+    }
+    if (!ALLOWED_TEST_HOSTNAMES.has(parsed.hostname.toLowerCase())) {
+      return false
+    }
+    return parsed.pathname === "/chatbotx_task_test" && !parsed.search
+  } catch {
+    return false
+  }
+}
+
+vi.mock("../../src/audit/dispatcher", () => ({
+  dispatchAuditRecord: vi.fn().mockResolvedValue(undefined),
+}))
+vi.mock("../../src/notification/service", () => ({
+  notificationService: {
+    deleteForTask: vi.fn().mockResolvedValue(undefined),
+    notifyTask: vi.fn().mockResolvedValue(undefined),
+  },
+  notifyTaskSafeLazy: vi.fn(),
+  formatCommentExcerpt: (text: string) => text,
+}))
+vi.mock("@chatbotx.io/redis", () => ({
+  invalidateCacheByTags: vi.fn().mockResolvedValue(undefined),
+}))
+
+const ownerId = createId()
+const member1Id = createId()
+const member2Id = createId()
+const userIds = [ownerId, member1Id, member2Id]
+const workspaceId = createId()
+const teamId = createId()
+
+const createTaskFixture = async () => {
+  const threadId = createId()
+  const taskId = createId()
+
+  await db.insert(internalThreadModel).values({
+    id: threadId,
+    workspaceId,
+    type: "task",
+  })
+
+  await db.insert(taskModel).values({
+    id: taskId,
+    workspaceId,
+    title: `Task ${taskId}`,
+    status: "todo",
+    priority: "normal",
+    createdBySource: "user",
+    createdByUserId: ownerId,
+    threadId,
+    assigneeTeamId: teamId,
+  })
+
+  return { taskId, threadId }
+}
+
+describe.skipIf(!canRunTaskTransitionDbTests())(
+  "task transitions integration (real PostgreSQL)",
+  () => {
+    beforeAll(async () => {
+      await db.insert(userModel).values([
+        {
+          id: ownerId,
+          email: `task-test-owner-${ownerId}@example.test`,
+          name: "Task Test Owner",
+        },
+        {
+          id: member1Id,
+          email: `task-test-m1-${member1Id}@example.test`,
+          name: "Task Member 1",
+        },
+        {
+          id: member2Id,
+          email: `task-test-m2-${member2Id}@example.test`,
+          name: "Task Member 2",
+        },
+      ])
+
+      await db.insert(workspaceModel).values({
+        id: workspaceId,
+        name: `Task Test WS ${workspaceId}`,
+        ownerId,
+      })
+
+      await db.insert(inboxTeamModel).values({
+        id: teamId,
+        workspaceId,
+        name: `Task Team ${teamId}`,
+      })
+
+      await db.insert(workspaceMemberModel).values(
+        [member1Id, member2Id].map((userId) => ({
+          workspaceId,
+          userId,
+          role: "agent" as const,
+          permissions: {
+            superAdmin: false,
+            analytics: false,
+            flows: false,
+            contacts: false,
+            onlyAssignedContacts: false,
+            emailAndPhone: false,
+            broadcast: false,
+            ecommerce: false,
+          },
+          notificationChannels: {
+            messenger: false,
+            email: false,
+            telegram: false,
+            browser: false,
+          },
+          notificationTypes: {
+            notifyAdmin: false,
+            newMessageToHuman: false,
+            newOrder: false,
+          },
+        })),
+      )
+      await db.insert(inboxTeamMemberModel).values([
+        { inboxTeamId: teamId, userId: member1Id },
+        { inboxTeamId: teamId, userId: member2Id },
+      ])
+    })
+
+    afterAll(async () => {
+      if (!canRunTaskTransitionDbTests()) {
+        return
+      }
+      // The workspace FK cascades only to the isolated fixtures above.
+      await db.delete(workspaceModel).where(eq(workspaceModel.id, workspaceId))
+      await db.delete(userModel).where(inArray(userModel.id, userIds))
+    })
+
+    test("parallel taskService.complete persists exactly 1 result message and stamps status=done", async () => {
+      const { taskId, threadId } = await createTaskFixture()
+
+      await Promise.all([
+        taskService.complete({
+          workspaceId,
+          id: taskId,
+          actor: { kind: "user", userId: member1Id, isOwner: false },
+          result: "First concurrent completion",
+        }),
+        taskService.complete({
+          workspaceId,
+          id: taskId,
+          actor: { kind: "user", userId: member2Id, isOwner: false },
+          result: "Second concurrent completion",
+        }),
+      ])
+
+      const [updatedTask] = await db
+        .select()
+        .from(taskModel)
+        .where(eq(taskModel.id, taskId))
+      expect(updatedTask?.status).toBe("done")
+      expect(updatedTask?.completedAt).toBeInstanceOf(Date)
+
+      const messages = await db
+        .select()
+        .from(internalMessageModel)
+        .where(eq(internalMessageModel.threadId, threadId))
+
+      const resultEvents = messages.filter(
+        (m) => m.kind === "system" && m.systemEvent?.type === "result",
+      )
+      expect(resultEvents).toHaveLength(1)
+      expect(
+        messages.filter((m) => m.systemEvent?.type === "status"),
+      ).toHaveLength(1)
+    })
+
+    test("parallel taskService.take assigns task to exactly one member", async () => {
+      const { taskId, threadId } = await createTaskFixture()
+
+      const attempts = await Promise.allSettled([
+        taskService.take({
+          workspaceId,
+          id: taskId,
+          userId: member1Id,
+          actor: { kind: "user", userId: member1Id, isOwner: false },
+        }),
+        taskService.take({
+          workspaceId,
+          id: taskId,
+          userId: member2Id,
+          actor: { kind: "user", userId: member2Id, isOwner: false },
+        }),
+      ])
+
+      expect(
+        attempts.filter((entry) => entry.status === "fulfilled"),
+      ).toHaveLength(1)
+      expect(
+        attempts.find((entry) => entry.status === "rejected"),
+      ).toMatchObject({
+        reason: { httpStatusCode: 409 },
+      })
+      const [assignedTask] = await db
+        .select()
+        .from(taskModel)
+        .where(eq(taskModel.id, taskId))
+
+      expect([member1Id, member2Id]).toContain(assignedTask?.assigneeUserId)
+      const history = await db
+        .select()
+        .from(internalMessageModel)
+        .where(eq(internalMessageModel.threadId, threadId))
+      expect(history).toHaveLength(1)
+      expect(history[0].systemEvent).toMatchObject({
+        type: "assignee",
+        to: `user:${assignedTask?.assigneeUserId}`,
+      })
+    })
+
+    test("rolls back task update if insertMessages throws inside transaction", async () => {
+      const { taskId } = await createTaskFixture()
+
+      const insertSpy = vi
+        .spyOn(internalThreadRepository, "insertMessages")
+        .mockRejectedValueOnce(new Error("Simulated insertMessages failure"))
+
+      await expect(
+        taskService.complete({
+          workspaceId,
+          id: taskId,
+          actor: { kind: "user", userId: member1Id, isOwner: false },
+          result: "Rollback test",
+        }),
+      ).rejects.toThrow("Simulated insertMessages failure")
+
+      insertSpy.mockRestore()
+
+      const [unchangedTask] = await db
+        .select()
+        .from(taskModel)
+        .where(eq(taskModel.id, taskId))
+
+      expect(unchangedTask?.status).toBe("todo")
+      expect(unchangedTask?.completedAt).toBeNull()
+    })
+  },
+)
