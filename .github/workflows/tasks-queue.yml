@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/tasks-queue.yml
+      - apps/builder/visual-tests/tasks/**
       - apps/builder/src/features/tasks/**
       - apps/builder/src/features/conversations/hooks/use-conversation-id-param.ts
       - apps/builder/src/features/messages/message-head.tsx
@@ -26,6 +27,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  visual:
+    name: Task screens in Chrome (390 and 1440 px)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Install isolated browser tooling
+        run: npm install --prefix "$RUNNER_TEMP/tools" --no-audit --no-fund playwright-core@1.56.1 esbuild@0.28.1
+      - name: Exercise Russian task screens with synthetic data
+        working-directory: apps/builder
+        run: node visual-tests/tasks/check.mjs
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: tasks-screenshots
+          path: ${{ runner.temp }}/screenshots/*.png
+          if-no-files-found: error
+          retention-days: 14
+
   unit:
     name: Task filters, services, API and navigation
     runs-on: ubuntu-latest
