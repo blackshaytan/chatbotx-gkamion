@@ -18,16 +18,13 @@ const { outputFiles } = await build({
   write: false,
   minify: true,
   jsx: "automatic",
-  define: { "process.env.NODE_ENV": '"production"' },
+  define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
   alias: {
     "@/lib/orpc/query": fixture,
     "@/lib/auth/auth-client": fixture,
     "@/features/users/provider/user-hook": fixture,
     "@/hooks/routing": fixture,
     "next/navigation": fixture,
-    "@chatbotx.io/database/partials": resolve(
-      "../../packages/database/src/partials/task.ts",
-    ),
   },
 })
 const script = outputFiles.find((file) => file.path.endsWith(".js")).text
