@@ -374,7 +374,17 @@ class TaskRepository {
     const [rows, total] = await Promise.all([
       tx.query.taskModel.findMany({
         where,
-        orderBy: TASK_LIST_ORDER_BY,
+        orderBy: filter.orderByLastAction
+          ? (table, { desc }) => [
+              sql`(
+                select max(m."createdAt") from "InternalMessage" as m
+                where m."threadId" = ${table.threadId}
+                  and m."workspaceId" = ${table.workspaceId}
+                  and m."deletedAt" is null
+              ) desc nulls last`,
+              desc(table.id),
+            ]
+          : TASK_LIST_ORDER_BY,
         limit,
         offset,
         with: withRelations,

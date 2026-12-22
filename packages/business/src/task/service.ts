@@ -16,6 +16,7 @@ import {
   internalThreadRepository,
   type TaskAssignmentRow,
   type TaskListFilter,
+  type TaskRequestState,
   type TaskTargetInsert,
   type TaskWithRelations,
   taskControlRepository,
@@ -122,6 +123,8 @@ export type ListTasksInput = {
   conversationId?: string
   accessScope?: TaskAccessScope
   now?: Date
+  requestState?: TaskRequestState
+  waiting?: boolean
 }
 
 export type TaskFilterInput = Omit<ListTasksInput, "page" | "perPage">
@@ -295,7 +298,14 @@ class TaskService extends BaseService {
           perPage,
           tx,
           toViews: (rows) =>
-            this.toViews(workspaceId, rows, accessScope, viewerUserId, tx),
+            this.toViews(
+              workspaceId,
+              rows,
+              accessScope,
+              viewerUserId,
+              tx,
+              asOf,
+            ),
         })
       },
       { isolationLevel: "repeatable read", accessMode: "read only" },
@@ -322,6 +332,8 @@ class TaskService extends BaseService {
         rows,
         accessScope,
         input.viewerUserId,
+        undefined,
+        input.now,
       ),
       pageCount: Math.ceil(total / perPage),
     }
@@ -1071,6 +1083,12 @@ class TaskService extends BaseService {
         "A queue bucket cannot be combined with a due filter or closed status.",
       )
     }
+    if (input.waiting && input.bucket) {
+      throw validationException(
+        "waiting",
+        "Waiting tasks are listed separately from a queue bucket.",
+      )
+    }
     const { workspaceId, bucket, due, now = new Date() } = input
     const q = input.q?.trim()
     const scope = input.accessScope
@@ -1089,6 +1107,15 @@ class TaskService extends BaseService {
       watcherUserId: input.watcherUserId,
       contactId: input.contactId,
       conversationId: input.conversationId,
+      ...(input.requestState && { requestState: input.requestState }),
+    }
+
+    if (input.waiting) {
+      filter.waiting = true
+      statuses = (statuses ?? [...OPEN_TASK_STATUSES]).filter(isOpenStatus)
+      if (statuses.length === 0) {
+        return null
+      }
     }
 
     if (input.teamMemberUserId) {
@@ -1120,9 +1147,30 @@ class TaskService extends BaseService {
           return null
         }
       }
+      if (bucket) {
+        filter.excludeWaiting = true
+      }
     }
 
     return { ...filter, statuses }
+  }
+
+  async renderViews(
+    workspaceId: string,
+    tasks: TaskWithRelations[],
+    accessScope?: TaskAccessScope,
+    viewerUserId?: string,
+    tx?: DatabaseClient,
+    asOf?: Date,
+  ) {
+    return await this.toViews(
+      workspaceId,
+      tasks,
+      accessScope,
+      viewerUserId,
+      tx,
+      asOf,
+    )
   }
 
   private async toViews(
@@ -1131,6 +1179,7 @@ class TaskService extends BaseService {
     accessScope?: TaskAccessScope,
     viewerUserId?: string,
     tx?: DatabaseClient,
+    asOf: Date = new Date(),
   ): Promise<TaskView[]> {
     if (!tasks.length) {
       return []
@@ -1141,7 +1190,17 @@ class TaskService extends BaseService {
       accessScope,
       tx,
     )
-    const views = tasks.map((task) => toTaskView(task, visibility))
+    const requests = await taskRequestRepository.listActiveByTaskIds(
+      tx ?? db,
+      workspaceId,
+      tasks.map((task) => task.id),
+    )
+    const requestByTask = new Map(
+      requests.map((request) => [request.taskId, request]),
+    )
+    const views = tasks.map((task) =>
+      toTaskView(task, visibility, requestByTask.get(task.id), asOf),
+    )
     const threadIds = views.map((view) => view.threadId)
     const conversationIds = unique(
       views.flatMap((view) =>

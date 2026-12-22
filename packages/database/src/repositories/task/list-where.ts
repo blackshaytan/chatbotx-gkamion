@@ -1,7 +1,11 @@
 import type { TaskPriority, TaskStatus } from "../../partials/task"
 import { likeContains } from "../../utils"
+import {
+  applyTaskControlWhere,
+  type TaskControlListFilter,
+} from "./control-where"
 
-export type TaskListFilter = {
+export type TaskListFilter = TaskControlListFilter & {
   workspaceId: string
   q?: string
   hideTargets?: boolean
@@ -18,6 +22,7 @@ export type TaskListFilter = {
   dueFrom?: Date
   dueBefore?: Date
   withoutDue?: boolean
+  orderByLastAction?: boolean
 }
 
 type TaskWhere = Record<string, unknown>
@@ -123,6 +128,8 @@ export function buildTaskListWhere(filter: TaskListFilter): TaskWhere {
   if (dueAt) {
     where.dueAt = dueAt
   }
+
+  applyTaskControlWhere(where, filter)
 
   return where
 }

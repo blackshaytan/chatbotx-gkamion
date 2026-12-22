@@ -65,6 +65,25 @@ export const taskRequestRepository = {
       .orderBy(taskModel.id)
       .for("update", { of: taskModel })
   },
+  async listActiveByTaskIds(
+    tx: DatabaseClient,
+    workspaceId: string,
+    ids: string[],
+  ) {
+    if (!ids.length) {
+      return []
+    }
+    return await tx
+      .select()
+      .from(request)
+      .where(
+        and(
+          eq(request.workspaceId, workspaceId),
+          inArray(request.taskId, ids),
+          inArray(request.phase, ["waiting", "clarification"]),
+        ),
+      )
+  },
   async lockActive(tx: DatabaseClient, workspaceId: string, taskId: string) {
     const [row] = await tx
       .select()

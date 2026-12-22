@@ -33,7 +33,10 @@ vi.mock("@chatbotx.io/database/client", () => ({
 vi.mock("@chatbotx.io/database/repositories", () => ({
   taskRepository: repo.task,
   taskControlRepository: { lockWorkspace: vi.fn() },
-  taskRequestRepository: { lockActive: vi.fn(async () => null) },
+  taskRequestRepository: {
+    lockActive: vi.fn(async () => null),
+    listActiveByTaskIds: vi.fn(async () => []),
+  },
   internalThreadRepository: repo.thread,
   inboxTeamMemberRepository: repo.teamMembers,
   createMessageRepository: vi.fn(async () => ({
@@ -523,6 +526,7 @@ describe("taskService.queue", () => {
       .mockResolvedValueOnce({ rows: makeRows(12, "td"), total: 12 })
       .mockResolvedValueOnce({ rows: [], total: 0 })
       .mockResolvedValueOnce({ rows: [], total: 0 })
+      .mockResolvedValueOnce({ rows: [], total: 0 })
 
     const page = await taskService.queue({
       workspaceId: "ws-1",
@@ -540,13 +544,19 @@ describe("taskService.queue", () => {
     expect(page.groups[1]?.data).toHaveLength(12)
 
     const calls = repo.task.list.mock.calls
-    expect(calls).toHaveLength(4)
+    expect(calls).toHaveLength(5)
     expect(calls.every((call) => call[0]?.tx === "tx")).toBe(true)
-    expect(calls[0]?.[0]?.filter).toMatchObject({ dueBefore: page.asOf })
+    expect(calls[0]?.[0]?.filter).toMatchObject({
+      dueBefore: page.asOf,
+      excludeWaiting: true,
+    })
     expect(calls[1]?.[0]?.filter).toMatchObject({
       dueFrom: page.asOf,
       dueBefore: page.tomorrowStart,
+      excludeWaiting: true,
     })
+    expect(calls[4]?.[0]?.filter).toMatchObject({ waiting: true })
+    expect(page.waiting).toMatchObject({ total: 0, page: 1, data: [] })
   })
 
   test("paginates a single group when bucket is specified", async () => {

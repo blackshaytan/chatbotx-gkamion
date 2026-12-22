@@ -43,7 +43,10 @@ vi.mock("@chatbotx.io/database/client", () => ({
 vi.mock("@chatbotx.io/database/repositories", () => ({
   taskRepository: repo.task,
   taskControlRepository: { lockWorkspace: vi.fn() },
-  taskRequestRepository: { lockActive: vi.fn(async () => null) },
+  taskRequestRepository: {
+    lockActive: vi.fn(async () => null),
+    listActiveByTaskIds: vi.fn(async () => []),
+  },
   internalThreadRepository: repo.thread,
   inboxTeamMemberRepository: repo.teamMembers,
   createMessageRepository: vi.fn(async () => ({

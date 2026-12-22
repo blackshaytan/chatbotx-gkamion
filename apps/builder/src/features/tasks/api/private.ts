@@ -304,6 +304,14 @@ export const tasksAuthenticatedAPI = {
           ...group,
           data: group.data.map((task) => withTaskPermissions(task, actor)),
         })),
+        ...(queue.waiting && {
+          waiting: {
+            ...queue.waiting,
+            data: queue.waiting.data.map((task) =>
+              withTaskPermissions(task, actor),
+            ),
+          },
+        }),
       }
     }),
 

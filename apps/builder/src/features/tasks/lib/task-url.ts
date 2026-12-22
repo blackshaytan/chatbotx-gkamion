@@ -37,5 +37,14 @@ export const withQueueUrls = async (workspaceId: string, queue: QueuePage) => {
         url: buildTaskUrl(appUrl, view),
       })),
     })),
+    ...(queue.waiting && {
+      waiting: {
+        ...queue.waiting,
+        data: queue.waiting.data.map((view) => ({
+          ...view,
+          url: buildTaskUrl(appUrl, view),
+        })),
+      },
+    }),
   }
 }

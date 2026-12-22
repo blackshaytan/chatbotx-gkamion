@@ -18,6 +18,7 @@ Workspace members, API tokens (for example the Hermes agent) and, later, flows a
 - Author, assignee (or any member of the assignee team) and the owner may change a task. Only the author, the workspace owner, and a member with the `superAdmin` permission may delete it. The task card hides **Delete task** for everyone else. API tokens and flows act with workspace authority.
 - Removing a member from the workspace, or deleting a team, hands their tasks to the workspace owner with a `system` feed entry.
 - Due filters `today` / `tomorrow` / `week` and queue groups use the workspace time zone.
+- Queue deadline groups exclude tasks waiting for a supervisor. Those tasks are returned in a separate `waiting` page, independent of the deadline. A request in clarification stays in the ordinary groups. The unfiltered list still includes every task. Supervisor counters (`review`, `decision`, `executorOverdue`, `controlled`, `responseOverdue`) may overlap and are not added together. A team task is counted on the team, not on each member.
 
 ### Comments (feed)
 

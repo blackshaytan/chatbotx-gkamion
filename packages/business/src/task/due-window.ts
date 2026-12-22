@@ -26,6 +26,15 @@ export const tomorrowWindow = (now: Date, timezone: string) => {
   }
 }
 
+/** Local calendar day that contains `now`, right edge exclusive. */
+export const localDayWindow = (now: Date, timezone: string) => {
+  const today = formatInTimeZone(now, timezone, DAY_FORMAT)
+  return {
+    from: dayStartInZone(today, timezone),
+    before: dayStartInZone(shiftDay(today, 1), timezone),
+  }
+}
+
 export const resolveTaskDueWindow = (input: {
   due: TaskDueFilter
   now: Date
