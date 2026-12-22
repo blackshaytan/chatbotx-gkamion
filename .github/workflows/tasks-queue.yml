@@ -155,4 +155,4 @@ jobs:
           pnpm --filter @chatbotx.io/business test:db task-transitions.test.ts \
             --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/transitions.json"
           # The suite skips by default. A skipped suite must never satisfy this job.
-          jq -e '.numPassedTests >= 16 and .numPassedTests == .numTotalTests' "$RUNNER_TEMP/transitions.json"
+          jq -e '.numPassedTests >= 18 and .numPassedTests == .numTotalTests' "$RUNNER_TEMP/transitions.json"

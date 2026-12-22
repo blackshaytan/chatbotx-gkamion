@@ -6,7 +6,6 @@ const repo = vi.hoisted(() => ({
     listAssignedToUser: vi.fn(),
     listAssignedToTeams: vi.fn(),
     assignToUser: vi.fn(),
-    update: vi.fn(),
     insertWatchers: vi.fn(),
     deleteWatchersForUser: vi.fn(),
   },
@@ -20,10 +19,13 @@ const repo = vi.hoisted(() => ({
 vi.mock("@chatbotx.io/database/client", () => ({ db: {} }))
 vi.mock("@chatbotx.io/database/repositories", () => ({
   taskRepository: repo.task,
-  taskControlRepository: { lockWorkspace: repo.task.findWorkspace },
+  taskControlRepository: {
+    lockWorkspace: repo.task.findWorkspace,
+    getSettings: vi.fn(async () => null),
+  },
   taskRequestRepository: {
     listReviewerTasks: vi.fn(async () => []),
-    lockActive: vi.fn(async () => null),
+    waitingByTask: vi.fn(async () => new Map()),
   },
   internalThreadRepository: repo.thread,
   inboxTeamMemberRepository: {},
@@ -53,6 +55,8 @@ describe("taskService.reassignFromMember", () => {
     repo.task.listAssignedToUser.mockResolvedValue([
       {
         id: "t-1",
+        executionOverdueMs: 120_000,
+        needsNewDue: false,
         threadId: "th-1",
         assigneeUserId: "u-1",
         assigneeTeamId: null,
@@ -67,7 +71,8 @@ describe("taskService.reassignFromMember", () => {
 
     expect(repo.task.assignToUser).toHaveBeenCalledWith({
       workspaceId: "ws-1",
-      taskIds: ["t-1"],
+      now: expect.any(Date),
+      clocks: [{ id: "t-1", executionOverdueMs: 120_000, needsNewDue: false }],
       userId: "u-owner",
       tx: "tx",
     })
@@ -129,6 +134,8 @@ describe("taskService.reassignFromTeams", () => {
     repo.task.listAssignedToTeams.mockResolvedValue([
       {
         id: "t-2",
+        executionOverdueMs: 0,
+        needsNewDue: false,
         threadId: "th-2",
         assigneeUserId: null,
         assigneeTeamId: "team-1",

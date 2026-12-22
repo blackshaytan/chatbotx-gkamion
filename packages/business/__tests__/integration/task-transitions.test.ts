@@ -3,6 +3,7 @@
 import { and, db, eq, inArray } from "@chatbotx.io/database/client"
 import {
   internalThreadRepository,
+  taskRepository,
   taskRequestRepository,
 } from "@chatbotx.io/database/repositories"
 import {
@@ -1121,6 +1122,144 @@ describe.skipIf(!canRunTaskTransitionDbTests())(
         enabled: false,
       })
       expect(uncontrolled.requiresReview).toBe(false)
+    })
+
+    test("member exit transfers assignments and active reviews without resetting their clocks", async () => {
+      const assigned = await createTaskFixture()
+      const review = await createTaskFixture()
+      await db
+        .update(taskModel)
+        .set({
+          assigneeUserId: member2Id,
+          assigneeTeamId: null,
+          executionOverdueMs: 420_000,
+          requiresReview: true,
+        })
+        .where(eq(taskModel.id, assigned.taskId))
+      await db
+        .update(taskModel)
+        .set({ assigneeUserId: member1Id, assigneeTeamId: null })
+        .where(eq(taskModel.id, review.taskId))
+      await taskControlService.setGrant({
+        principal: principal(ownerId),
+        userId: member2Id,
+        enabled: true,
+      })
+      try {
+        const { request } = await taskRequestService.submit({
+          principal: principal(member1Id),
+          id: review.taskId,
+          reviewerUserId: member2Id,
+          kind: "review",
+          text: "Review before departure",
+        })
+        const rollback = new Error("Rollback isolated removal")
+        await expect(
+          db.transaction(async (tx) => {
+            await taskService.reassignFromMember({
+              tx,
+              workspaceId,
+              userId: member2Id,
+            })
+            await tx
+              .delete(workspaceMemberModel)
+              .where(
+                and(
+                  eq(workspaceMemberModel.workspaceId, workspaceId),
+                  eq(workspaceMemberModel.userId, member2Id),
+                ),
+              )
+            const [updated] = await tx
+              .select()
+              .from(taskModel)
+              .where(eq(taskModel.id, assigned.taskId))
+            expect(updated).toMatchObject({
+              assigneeUserId: ownerId,
+              requiresReview: true,
+              executionOverdueMs: 420_000,
+            })
+            const [after] = await tx
+              .select()
+              .from(taskRequestModel)
+              .where(eq(taskRequestModel.id, request.id))
+            expect(after).toMatchObject({
+              reviewerUserId: ownerId,
+              requesterUserId: member1Id,
+              respondBy: request.respondBy,
+              revision: request.revision + 1,
+            })
+            throw rollback
+          }),
+        ).rejects.toBe(rollback)
+      } finally {
+        await taskControlService.setGrant({
+          principal: principal(ownerId),
+          userId: member2Id,
+          enabled: false,
+        })
+      }
+    })
+
+    test("expired promises during waiting trigger no overdue notification and need a new deadline on return", async () => {
+      const { taskId } = await createTaskFixture()
+      const before = new Date(Date.now() - 3_600_000)
+      const dueAt = new Date(Date.now() - 1_800_000)
+      await db
+        .update(taskModel)
+        .set({ assigneeUserId: member1Id, assigneeTeamId: null })
+        .where(eq(taskModel.id, taskId))
+      const { request } = await taskRequestService.submit({
+        principal: principal(member1Id),
+        id: taskId,
+        reviewerUserId: ownerId,
+        kind: "decision",
+        text: "Need a decision",
+      })
+      await db
+        .update(taskRequestModel)
+        .set({ waitingSince: before })
+        .where(eq(taskRequestModel.id, request.id))
+      await db
+        .update(taskModel)
+        .set({ dueAt, executionAccountedAt: before })
+        .where(eq(taskModel.id, taskId))
+      const check = async () => {
+        const rows = await taskRepository.claimOverdue({
+          limit: 100,
+          now: new Date(),
+        })
+        expect(rows.map((r) => r.id)).not.toContain(taskId)
+      }
+      await check()
+      await taskRequestService.reply({
+        id: taskId,
+        principal: principal(ownerId),
+        requestId: request.id,
+        revision: request.revision,
+        reply: "approved",
+      })
+      const [after] = await db
+        .select()
+        .from(taskModel)
+        .where(eq(taskModel.id, taskId))
+      expect(after).toMatchObject({
+        needsNewDue: true,
+        executionOverdueMs: 0,
+        dueAt,
+      })
+      await check()
+      await taskControlService.intervene({
+        principal: principal(ownerId),
+        id: taskId,
+        action: "reschedule",
+        reason: "New promise",
+        dueAt: new Date(Date.now() + 86_400_000),
+      })
+      const [extended] = await db
+        .select()
+        .from(taskModel)
+        .where(eq(taskModel.id, taskId))
+      expect(extended.needsNewDue).toBe(false)
     })
 
     test("reopen from done requires reason and future dueAt, and clears completedAt", async () => {

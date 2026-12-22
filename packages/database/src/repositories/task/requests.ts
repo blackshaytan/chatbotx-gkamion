@@ -21,6 +21,21 @@ type RequestChange = Partial<
 >
 
 export const taskRequestRepository = {
+  async waitingByTask(tx: DatabaseClient, workspaceId: string, ids: string[]) {
+    const rows = await tx
+      .select({ id: request.taskId, since: request.waitingSince })
+      .from(request)
+      .where(
+        and(
+          eq(request.workspaceId, workspaceId),
+          inArray(request.taskId, ids),
+          eq(request.phase, "waiting"),
+        ),
+      )
+      .orderBy(request.taskId)
+      .for("update")
+    return new Map(rows.map((row) => [row.id, row.since]))
+  },
   async listReviewerTasks(
     tx: DatabaseClient,
     workspaceId: string,

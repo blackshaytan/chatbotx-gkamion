@@ -9,6 +9,7 @@ import {
   isNull,
   lte,
   notExists,
+  sql,
 } from "../../client"
 import { OPEN_TASK_STATUSES } from "../../partials/task"
 import {
@@ -501,23 +502,25 @@ class TaskRepository {
 
   async assignToUser(props: {
     workspaceId: string
-    taskIds: string[]
+    clocks: { id: string; executionOverdueMs: number; needsNewDue: boolean }[]
+    now: Date
     userId: string
     tx?: DatabaseClient
   }): Promise<void> {
-    const { workspaceId, taskIds, userId, tx = db } = props
-    if (taskIds.length === 0) {
+    const { workspaceId, clocks, now, userId, tx = db } = props
+    if (clocks.length === 0) {
       return
     }
-    await tx
-      .update(taskModel)
-      .set({ assigneeUserId: userId, assigneeTeamId: null })
-      .where(
-        and(
-          eq(taskModel.workspaceId, workspaceId),
-          inArray(taskModel.id, taskIds),
-        ),
-      )
+    // One statement for a departing member's entire queue, including history.
+    await tx.execute(sql`
+      UPDATE "Task" AS t
+      SET "assigneeUserId" = ${userId}, "assigneeTeamId" = NULL,
+          "executionOverdueMs" = c."executionOverdueMs", "needsNewDue" = c."needsNewDue",
+          "executionAccountedAt" = ${now.toISOString()}, "updatedAt" = ${now.toISOString()}
+      FROM jsonb_to_recordset(${JSON.stringify(clocks)}::jsonb)
+        AS c(id bigint, "executionOverdueMs" bigint, "needsNewDue" boolean)
+      WHERE t."workspaceId" = ${workspaceId} AND t.id = c.id
+    `)
   }
 
   async claimDueReminders(props: {

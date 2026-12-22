@@ -17,7 +17,6 @@ import {
   type TaskAssignmentRow,
   type TaskListFilter,
   type TaskTargetInsert,
-  type TaskUpdate,
   type TaskWithRelations,
   taskControlRepository,
   taskRepository,
@@ -55,7 +54,7 @@ import {
   requireTaskText,
 } from "./changes"
 import { queueWindow, resolveTaskDueWindow } from "./due-window"
-import { closeExecutionInterval } from "./execution"
+import { accountExecution, closeExecutionInterval } from "./execution"
 import {
   buildNotifyEventsFromChanges,
   expandMentionUserIds,
@@ -72,6 +71,7 @@ import { loadTaskQueue, type QueuePage, type TaskQueueInput } from "./queue"
 import { handOffReviews } from "./reviewer-handoff"
 import type { TaskAssignee, TaskPatch } from "./types"
 import { type TaskTargetVisibility, type TaskView, toTaskView } from "./view"
+import { taskCalendar, taskScheduleSchema } from "./work-calendar"
 
 export type TaskTargetsInput = {
   contactId?: string
@@ -148,7 +148,6 @@ class TaskService extends BaseService {
     const dueAt = input.dueAt ?? null
     const remindAt = input.remindAt ?? null
     assertRemindBeforeDue(remindAt, dueAt)
-    await this.assertAssignable(workspaceId, assignee)
 
     const watcherUserIds = await this.resolveWatchers({
       workspaceId,
@@ -167,6 +166,8 @@ class TaskService extends BaseService {
     }
 
     const taskId = await db.transaction(async (tx) => {
+      await taskControlRepository.lockWorkspace(tx, workspaceId)
+      await this.assertAssignable(workspaceId, assignee, tx)
       const thread = await internalThreadRepository.insertThread({
         workspaceId,
         tx,
@@ -391,6 +392,9 @@ class TaskService extends BaseService {
   ): Promise<TaskView> {
     const { workspaceId, id, actor } = input
     const change = await db.transaction(async (tx) => {
+      if (input.patch.assignee) {
+        await taskControlRepository.lockWorkspace(tx, workspaceId)
+      }
       const task = await this.findOrFail({ workspaceId, id }, tx)
       if (options.takeUserId === undefined) {
         await this.assertCanModify(workspaceId, task, actor, tx)
@@ -900,6 +904,7 @@ class TaskService extends BaseService {
     await this.assignToOwner({
       workspaceId,
       ownerId: workspace.ownerId,
+      timezone: workspace.timezone,
       tasks,
       tx,
     })
@@ -918,7 +923,11 @@ class TaskService extends BaseService {
     tx?: DatabaseClient
   }): Promise<void> {
     const { workspaceId, teamIds, tx = db } = input
-    const workspace = await taskRepository.findWorkspace({ workspaceId, tx })
+    const workspace = await taskControlRepository.lockWorkspace(
+      tx,
+      workspaceId,
+      true,
+    )
     if (!workspace) {
       return
     }
@@ -930,6 +939,7 @@ class TaskService extends BaseService {
     await this.assignToOwner({
       workspaceId,
       ownerId: workspace.ownerId,
+      timezone: workspace.timezone,
       tasks,
       tx,
     })
@@ -938,6 +948,7 @@ class TaskService extends BaseService {
   private async assignToOwner(input: {
     workspaceId: string
     ownerId: string
+    timezone: string
     tasks: TaskAssignmentRow[]
     tx: DatabaseClient
   }): Promise<void> {
@@ -946,29 +957,42 @@ class TaskService extends BaseService {
       return
     }
     const now = new Date()
+    const settings = await taskControlRepository.getSettings(tx, workspaceId)
+    const calendar = taskCalendar(
+      "manager",
+      input.timezone,
+      settings ? taskScheduleSchema.parse(settings) : undefined,
+    )
+    const waiting = await taskRequestRepository.waitingByTask(
+      tx,
+      workspaceId,
+      tasks.map((task) => task.id),
+    )
     const history = new Map<string, Partial<TaskSystemEvent>>()
-    for (const task of tasks) {
-      const active = await taskRequestRepository.lockActive(
-        tx,
-        workspaceId,
-        task.id,
+    const clocks = tasks.map((task) => {
+      const clock = accountExecution(
+        task,
+        now,
+        calendar,
+        waiting.get(task.id) ?? null,
+        {},
       )
-      const set: TaskUpdate = {}
-      history.set(
-        task.id,
-        await closeExecutionInterval(
-          tx,
-          task,
-          now,
-          active?.waitingSince ?? null,
-          set,
-        ),
-      )
-      await taskRepository.update({ tx, workspaceId, id: task.id, set })
-    }
+      const delta = clock.executionOverdueMs - task.executionOverdueMs
+      if (delta > 0) {
+        history.set(task.id, {
+          execution: { assignee: encodeAssignee(task), overdueMs: delta },
+        })
+      }
+      return {
+        id: task.id,
+        executionOverdueMs: clock.executionOverdueMs,
+        needsNewDue: clock.needsNewDue,
+      }
+    })
     await taskRepository.assignToUser({
       workspaceId,
-      taskIds: tasks.map((task) => task.id),
+      clocks,
+      now,
       userId: ownerId,
       tx,
     })
