@@ -176,7 +176,7 @@ export const resolveOutboxRecipientIds = (input: {
 }): string[] => {
   const { kind, storedRecipientIds, assigneeUserIds, request } = input
   if (kind === "overdue") {
-    if (!request || request.phase !== "waiting") {
+    if (request?.phase !== "waiting") {
       return []
     }
     return [request.reviewerUserId]
