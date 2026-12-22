@@ -8,6 +8,8 @@ const overflow = (p) =>
       document.documentElement.clientWidth,
   )
 
+const reviewMetric = /На проверке/
+
 await run(async ({ page, width, capture }) => {
   // 1. Очередь задач: проверка видимых секций и отсутствие задачи 12
   await page.waitForSelector("#staff-task-1")
@@ -124,7 +126,7 @@ await run(async ({ page, width, capture }) => {
   }
 
   await page.getByText("Контроль", { exact: true }).click()
-  await page.getByRole("button", { name: /На проверке/ }).waitFor()
+  await page.getByRole("button", { name: reviewMetric }).waitFor()
   await page.getByText("Ожидаемый ответ руководителя").waitFor()
   await capture("control")
   const controlOverflow = await overflow(page)

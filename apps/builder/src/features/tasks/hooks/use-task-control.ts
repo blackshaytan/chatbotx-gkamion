@@ -6,8 +6,6 @@ import { orpc } from "@/lib/orpc/query"
 import { isTaskForbidden } from "../lib/request-actions"
 import type { ControlMetric } from "../schema/control"
 
-export type { ControlMetric }
-
 type ControlFilter = {
   workspaceId: string
   metric: ControlMetric

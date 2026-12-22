@@ -2,7 +2,12 @@
 
 import { Button } from "@chatbotx.io/ui/components/ui/button"
 import { useMutation } from "@tanstack/react-query"
-import { CheckIcon, Clock3Icon, UserCheckIcon } from "lucide-react"
+import {
+  CheckIcon,
+  Clock3Icon,
+  ShieldAlertIcon,
+  UserCheckIcon,
+} from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useState } from "react"
 import { toast } from "sonner"
