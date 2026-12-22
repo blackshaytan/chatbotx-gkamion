@@ -9448,6 +9448,7 @@
         "reopen": "Task reopened"
       },
       "requests": {
+        "needsReviewer": "Transferred to the owner. Another supervisor must review this request.",
         "redirect": "Request transferred to owner",
         "title": "Request",
         "review": "Submitted for review",

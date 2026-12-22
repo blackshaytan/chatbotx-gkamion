@@ -9435,6 +9435,7 @@
         "reopen": "Tâche rouverte"
       },
       "requests": {
+        "needsReviewer": "Demande transférée au propriétaire. Un autre responsable doit la vérifier.",
         "redirect": "Demande transférée au propriétaire",
         "title": "Demande",
         "review": "Envoyé pour vérification",

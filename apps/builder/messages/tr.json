@@ -9435,6 +9435,7 @@
         "reopen": "Görev yeniden açıldı"
       },
       "requests": {
+        "needsReviewer": "Sahibine aktarıldı. Talebi başka bir yönetici incelemelidir.",
         "redirect": "Talep sahibine aktarıldı",
         "title": "Talep",
         "review": "İncelemeye gönderildi",

@@ -9435,6 +9435,7 @@
         "reopen": "Tarefa reaberta"
       },
       "requests": {
+        "needsReviewer": "Transferida ao proprietário. Outro supervisor deve revisar a solicitação.",
         "redirect": "Solicitação transferida ao proprietário",
         "title": "Solicitação",
         "review": "Enviado para revisão",

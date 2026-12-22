@@ -9435,6 +9435,7 @@
         "reopen": "Tapşırıq yenidən açıldı"
       },
       "requests": {
+        "needsReviewer": "Sorğu sahibinə ötürüldü. Başqa rəhbər yoxlamalıdır.",
         "redirect": "Sorğu sahibinə ötürüldü",
         "title": "Sorğu",
         "review": "Yoxlamaya göndərildi",

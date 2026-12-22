@@ -91,6 +91,7 @@ export const taskRequestActions = z.enum([
   "accepted",
   "rework",
   "redirect",
+  "needsReviewer",
 ])
 
 export const taskControlActions = z.enum([

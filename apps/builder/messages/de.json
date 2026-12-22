@@ -9435,6 +9435,7 @@
         "reopen": "Aufgabe wieder geöffnet"
       },
       "requests": {
+        "needsReviewer": "An den Inhaber übertragen. Eine andere Führungskraft muss die Anfrage prüfen.",
         "redirect": "Anfrage an Inhaber übertragen",
         "title": "Anfrage",
         "review": "Zur Prüfung eingereicht",

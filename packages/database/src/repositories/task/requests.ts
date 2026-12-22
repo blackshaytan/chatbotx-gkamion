@@ -42,7 +42,11 @@ export const taskRequestRepository = {
     userId: string,
   ) {
     return await tx
-      .select({ taskId: request.taskId, threadId: taskModel.threadId })
+      .select({
+        taskId: request.taskId,
+        threadId: taskModel.threadId,
+        assigneeUserId: taskModel.assigneeUserId,
+      })
       .from(request)
       .innerJoin(
         taskModel,
@@ -97,5 +101,10 @@ export const taskRequestRepository = {
   },
   async enqueue(tx: DatabaseClient, values: typeof outbox.$inferInsert) {
     await tx.insert(outbox).values(values)
+  },
+  async enqueueMany(tx: DatabaseClient, rows: (typeof outbox.$inferInsert)[]) {
+    if (rows.length) {
+      await tx.insert(outbox).values(rows)
+    }
   },
 }

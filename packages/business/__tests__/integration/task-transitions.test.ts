@@ -1031,6 +1031,16 @@ describe.skipIf(!canRunTaskTransitionDbTests())(
       expect(reassigned.elapsedMs).toBe(clarified.elapsedMs)
       expect(reassigned.revision).toBe(clarified.revision + 1)
       expect(reassigned.phase).toBe("clarification")
+      for (const status of ["done", "canceled"] as const) {
+        await expect(
+          taskService.update({
+            workspaceId,
+            id: taskId,
+            actor: { kind: "api", label: "automation" },
+            patch: { status },
+          }),
+        ).rejects.toMatchObject({ httpStatusCode: 409 })
+      }
 
       await expect(
         taskRequestService.claim({
@@ -1124,6 +1134,43 @@ describe.skipIf(!canRunTaskTransitionDbTests())(
       expect(uncontrolled.requiresReview).toBe(false)
     })
 
+    test("owner submitting a review needs another supervisor after reviewer revocation", async () => {
+      const { taskId, threadId } = await createTaskFixture()
+      await db
+        .update(taskModel)
+        .set({ assigneeUserId: ownerId, assigneeTeamId: null })
+        .where(eq(taskModel.id, taskId))
+      const grant = { principal: principal(ownerId), userId: member2Id }
+      await taskControlService.setGrant({ ...grant, enabled: true })
+      const { request } = await taskRequestService.submit({
+        principal: principal(ownerId),
+        id: taskId,
+        reviewerUserId: member2Id,
+        kind: "review",
+        text: "Owner's work",
+      })
+      await taskControlService.setGrant({ ...grant, enabled: false })
+      const events = await db
+        .select()
+        .from(internalMessageModel)
+        .where(eq(internalMessageModel.threadId, threadId))
+      expect(events.map((row) => row.systemEvent)).toContainEqual(
+        expect.objectContaining({
+          requestId: request.id,
+          requestAction: "needsReviewer",
+        }),
+      )
+      await expect(
+        taskRequestService.reply({
+          principal: principal(ownerId),
+          id: taskId,
+          requestId: request.id,
+          revision: request.revision + 1,
+          reply: "accepted",
+        }),
+      ).rejects.toMatchObject({ httpStatusCode: 403 })
+    })
+
     test("member exit transfers assignments and active reviews without resetting their clocks", async () => {
       const assigned = await createTaskFixture()
       const review = await createTaskFixture()
@@ -1178,6 +1225,13 @@ describe.skipIf(!canRunTaskTransitionDbTests())(
               requiresReview: true,
               executionOverdueMs: 420_000,
             })
+            const deliveries = await tx
+              .select()
+              .from(taskNotificationOutboxModel)
+              .where(eq(taskNotificationOutboxModel.taskId, assigned.taskId))
+            expect(deliveries).toMatchObject([
+              { recipientUserId: ownerId, kind: "assign" },
+            ])
             const [after] = await tx
               .select()
               .from(taskRequestModel)

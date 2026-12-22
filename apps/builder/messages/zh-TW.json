@@ -9435,6 +9435,7 @@
         "reopen": "任務已重新開啟"
       },
       "requests": {
+        "needsReviewer": "已轉交給擁有者。需要另一位主管審核。",
         "redirect": "請求已轉交給擁有者",
         "title": "請求",
         "review": "已提交審核",

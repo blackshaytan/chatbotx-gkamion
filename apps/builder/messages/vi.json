@@ -9435,6 +9435,7 @@
         "reopen": "Đã mở lại nhiệm vụ"
       },
       "requests": {
+        "needsReviewer": "Đã chuyển cho chủ sở hữu. Cần một quản lý khác xem xét yêu cầu.",
         "redirect": "Đã chuyển yêu cầu cho chủ sở hữu",
         "title": "Yêu cầu",
         "review": "Đã gửi để kiểm tra",

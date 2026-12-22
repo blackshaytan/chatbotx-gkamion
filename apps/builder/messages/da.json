@@ -9435,6 +9435,7 @@
         "reopen": "Opgave genåbnet"
       },
       "requests": {
+        "needsReviewer": "Overført til ejeren. En anden leder skal gennemgå anmodningen.",
         "redirect": "Anmodning overført til ejeren",
         "title": "Anmodning",
         "review": "Sendt til gennemgang",

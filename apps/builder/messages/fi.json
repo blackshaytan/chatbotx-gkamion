@@ -9435,6 +9435,7 @@
         "reopen": "Tehtävä avattu uudelleen"
       },
       "requests": {
+        "needsReviewer": "Siirretty omistajalle. Toisen esihenkilön on tarkistettava pyyntö.",
         "redirect": "Pyyntö siirretty omistajalle",
         "title": "Pyyntö",
         "review": "Lähetetty tarkistettavaksi",

@@ -9435,6 +9435,7 @@
         "reopen": "Attività riaperta"
       },
       "requests": {
+        "needsReviewer": "Trasferita al proprietario. La richiesta deve essere verificata da un altro responsabile.",
         "redirect": "Richiesta trasferita al proprietario",
         "title": "Richiesta",
         "review": "Inviato per la verifica",

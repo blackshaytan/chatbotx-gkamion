@@ -15,7 +15,7 @@ export const handOffReviews = async (
   byUserId: string | null,
 ) => {
   const tasks = await requests.listReviewerTasks(tx, workspaceId, userId)
-  for (const { taskId, threadId } of tasks) {
+  for (const { taskId, threadId, assigneeUserId } of tasks) {
     const current = await requests.lockActive(tx, workspaceId, taskId)
     if (!current || current.reviewerUserId !== userId) {
       continue
@@ -26,14 +26,19 @@ export const handOffReviews = async (
     if (!next) {
       throw new ChatbotXException("Task request has changed", "CONFLICT", 409)
     }
-    const eventKey = `${next.id}:${next.revision}:redirect`
+    const needsReviewer =
+      next.requesterUserId === ownerId ||
+      assigneeUserId === ownerId ||
+      (byUserId === null && assigneeUserId === userId)
+    const action = needsReviewer ? "needsReviewer" : "redirect"
+    const eventKey = `${next.id}:${next.revision}:${action}`
     const row = systemMessageRow({
       workspaceId,
       threadId,
       authorLabel: null,
       event: {
         type: "request",
-        requestAction: "redirect",
+        requestAction: action,
         requestId: next.id,
         revision: next.revision,
         byUserId,
@@ -50,7 +55,7 @@ export const handOffReviews = async (
       taskId,
       eventKey,
       recipientUserId: ownerId,
-      kind: "redirect",
+      kind: action,
     })
   }
   return tasks.map(({ taskId }) => taskId)

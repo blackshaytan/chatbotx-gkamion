@@ -9435,6 +9435,7 @@
         "reopen": "Uppgiften öppnad igen"
       },
       "requests": {
+        "needsReviewer": "Överförd till ägaren. En annan chef måste granska begäran.",
         "redirect": "Begäran överförd till ägaren",
         "title": "Begäran",
         "review": "Skickat för granskning",

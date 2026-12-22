@@ -9435,6 +9435,7 @@
         "reopen": "Sarcină redeschisă"
       },
       "requests": {
+        "needsReviewer": "Transferată proprietarului. Un alt responsabil trebuie să verifice solicitarea.",
         "redirect": "Solicitare transferată proprietarului",
         "title": "Solicitare",
         "review": "Trimis pentru verificare",

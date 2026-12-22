@@ -11,7 +11,9 @@ const repo = vi.hoisted(() => ({
   },
   thread: {
     insertMembers: vi.fn(),
-    insertMessages: vi.fn(),
+    insertMessages: vi.fn(async ({ rows }: { rows: { threadId: string }[] }) =>
+      rows.map((row) => ({ ...row, id: `event-${row.threadId}` })),
+    ),
     deleteMembersForUser: vi.fn(),
   },
 }))
@@ -24,6 +26,7 @@ vi.mock("@chatbotx.io/database/repositories", () => ({
     getSettings: vi.fn(async () => null),
   },
   taskRequestRepository: {
+    enqueueMany: vi.fn(),
     listReviewerTasks: vi.fn(async () => []),
     waitingByTask: vi.fn(async () => new Map()),
   },
@@ -55,6 +58,7 @@ describe("taskService.reassignFromMember", () => {
     repo.task.listAssignedToUser.mockResolvedValue([
       {
         id: "t-1",
+        status: "todo",
         executionOverdueMs: 120_000,
         needsNewDue: false,
         threadId: "th-1",
@@ -134,6 +138,7 @@ describe("taskService.reassignFromTeams", () => {
     repo.task.listAssignedToTeams.mockResolvedValue([
       {
         id: "t-2",
+        status: "in_progress",
         executionOverdueMs: 0,
         needsNewDue: false,
         threadId: "th-2",

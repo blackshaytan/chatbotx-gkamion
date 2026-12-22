@@ -1004,7 +1004,7 @@ class TaskService extends BaseService {
       rows: tasks.map((task) => ({ threadId: task.threadId, userId: ownerId })),
       tx,
     })
-    await internalThreadRepository.insertMessages({
+    const messages = await internalThreadRepository.insertMessages({
       rows: tasks.map((task) =>
         systemMessageRow({
           workspaceId,
@@ -1021,6 +1021,27 @@ class TaskService extends BaseService {
       ),
       tx,
     })
+    const messageByThread = new Map(
+      messages.map((message) => [message.threadId, message.id]),
+    )
+    await taskRequestRepository.enqueueMany(
+      tx,
+      tasks
+        .filter((task) => isOpenStatus(task.status))
+        .map((task) => {
+          const messageId = messageByThread.get(task.threadId)
+          if (!messageId) {
+            throw new Error("Missing handoff event")
+          }
+          return {
+            workspaceId,
+            taskId: task.id,
+            recipientUserId: ownerId,
+            kind: "assign",
+            eventKey: `handoff:${messageId}`,
+          }
+        }),
+    )
   }
 
   private async findOrFail(

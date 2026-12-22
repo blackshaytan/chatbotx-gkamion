@@ -9435,6 +9435,7 @@
         "reopen": "Tugas dibuka kembali"
       },
       "requests": {
+        "needsReviewer": "Dialihkan kepada pemilik. Permintaan harus ditinjau oleh penyelia lain.",
         "redirect": "Permintaan dialihkan kepada pemilik",
         "title": "Permintaan",
         "review": "Dikirim untuk ditinjau",

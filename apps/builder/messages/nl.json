@@ -9435,6 +9435,7 @@
         "reopen": "Taak heropend"
       },
       "requests": {
+        "needsReviewer": "Overgedragen aan de eigenaar. Een andere leidinggevende moet het verzoek beoordelen.",
         "redirect": "Verzoek overgedragen aan eigenaar",
         "title": "Verzoek",
         "review": "Ter controle ingediend",
