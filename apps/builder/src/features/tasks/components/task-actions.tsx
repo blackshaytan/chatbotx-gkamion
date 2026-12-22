@@ -9,8 +9,10 @@ import { toast } from "sonner"
 import { orpc } from "@/lib/orpc/query"
 import { useInvalidateTasks } from "../hooks/use-invalidate-tasks"
 import { extractApiErrorMessage } from "../lib/extract-api-error-message"
+import { visibleCompletionModes } from "../lib/request-actions"
 import type { SessionTask } from "../lib/task-actions"
 import { TaskCompleteDialog } from "./task-complete-dialog"
+import { TaskRequestPanel } from "./task-request-panel"
 import { TaskRescheduleDialog } from "./task-reschedule-dialog"
 import { TaskStatusSelect } from "./task-status-select"
 
@@ -32,6 +34,7 @@ export const TaskActions = ({
   const common = useTranslations()
   const invalidate = useInvalidateTasks()
   const [dialog, setDialog] = useState<DialogState | null>(null)
+  const modes = visibleCompletionModes(task)
   const take = useMutation(
     orpc.tasksAPI.take.mutationOptions({
       onError: (err) => {
@@ -50,31 +53,34 @@ export const TaskActions = ({
   const handleReschedule = (reason = "") =>
     setDialog({ kind: "reschedule", reason })
   const open = task.status === "todo" || task.status === "in_progress"
+  const completeLabel = modes.includes("complete")
+    ? t("actions.complete")
+    : t("request.submitReview")
   return (
-    <div className="flex flex-wrap items-center gap-1">
-      {showStatus && (
-        <TaskStatusSelect
-          onComplete={handleComplete}
-          task={task}
-          workspaceId={workspaceId}
-        />
-      )}
-      {task.canTake && (
-        <Button
-          aria-label={t("actions.take")}
-          disabled={take.isPending}
-          onClick={() => take.mutate({ workspaceId, id: task.id })}
-          size="sm"
-          title={t("actions.take")}
-          type="button"
-          variant="outline"
-        >
-          <UserCheckIcon aria-hidden="true" />
-          {!compact && t("actions.take")}
-        </Button>
-      )}
-      {task.canModify && open && (
-        <>
+    <div className="flex flex-col items-stretch gap-2">
+      <div className="flex flex-wrap items-center gap-1">
+        {showStatus && (
+          <TaskStatusSelect
+            onComplete={handleComplete}
+            task={task}
+            workspaceId={workspaceId}
+          />
+        )}
+        {task.canTake && (
+          <Button
+            aria-label={t("actions.take")}
+            disabled={take.isPending}
+            onClick={() => take.mutate({ workspaceId, id: task.id })}
+            size="sm"
+            title={t("actions.take")}
+            type="button"
+            variant="outline"
+          >
+            <UserCheckIcon aria-hidden="true" />
+            {!compact && t("actions.take")}
+          </Button>
+        )}
+        {task.canModify && open && (
           <Button
             aria-label={t("workflow.reschedule")}
             onClick={() => handleReschedule()}
@@ -86,35 +92,41 @@ export const TaskActions = ({
             <Clock3Icon aria-hidden="true" />
             {!compact && t("workflow.reschedule")}
           </Button>
+        )}
+        {modes.length > 0 && (
           <Button
-            aria-label={t("actions.complete")}
+            aria-label={completeLabel}
             onClick={handleComplete}
             size="sm"
-            title={t("actions.complete")}
+            title={completeLabel}
             type="button"
           >
             <CheckIcon aria-hidden="true" />
-            {!compact && t("actions.complete")}
+            {!compact && completeLabel}
           </Button>
-        </>
-      )}
-      {dialog?.kind === "complete" && (
-        <TaskCompleteDialog
-          onClose={handleClose}
-          onReschedule={handleReschedule}
-          taskId={task.id}
-          title={task.title}
-          workspaceId={workspaceId}
-        />
-      )}
-      {dialog?.kind === "reschedule" && (
-        <TaskRescheduleDialog
-          initialReason={dialog.reason}
-          onClose={handleClose}
-          task={task}
-          workspaceId={workspaceId}
-        />
-      )}
+        )}
+        {dialog?.kind === "complete" && (
+          <TaskCompleteDialog
+            onClose={handleClose}
+            onReschedule={handleReschedule}
+            task={task}
+            workspaceId={workspaceId}
+          />
+        )}
+        {dialog?.kind === "reschedule" && (
+          <TaskRescheduleDialog
+            initialReason={dialog.reason}
+            onClose={handleClose}
+            task={task}
+            workspaceId={workspaceId}
+          />
+        )}
+      </div>
+      <TaskRequestPanel
+        compact={compact}
+        task={task}
+        workspaceId={workspaceId}
+      />
     </div>
   )
 }

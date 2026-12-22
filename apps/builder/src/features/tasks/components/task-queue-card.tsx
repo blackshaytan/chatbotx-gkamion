@@ -43,15 +43,17 @@ export const TaskQueueCard = ({
       className={cn(
         "relative min-w-0 rounded-lg border bg-card p-3 text-card-foreground text-sm shadow-xs transition-colors focus-within:border-primary hover:border-primary/50",
         bucket ? "space-y-3" : "space-y-2",
-        bucket === "overdue" &&
+        (task.executorOverdue || bucket === "overdue") &&
+          !task.request &&
           "border-s-4 border-s-red-600 dark:border-s-red-400",
+        task.risk && "border-s-4 border-s-amber-600 dark:border-s-amber-400",
         !chat && "border-dashed",
       )}
       id={`staff-task-${task.id}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
         <TaskDueLabel
-          bucket={bucket}
+          bucket={task.request ? undefined : bucket}
           dueAt={task.dueAt}
           status={task.status}
           timezone={timezone}

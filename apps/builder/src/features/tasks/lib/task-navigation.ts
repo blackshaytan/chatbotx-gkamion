@@ -34,6 +34,7 @@ export const bucketList = (tab: TaskTab, bucket: TaskBucket) => ({
   q: null,
   assigneeTeamId: null,
   assigneeUserId: null,
+  requestState: null,
   task: null,
 })
 

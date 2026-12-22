@@ -82,10 +82,27 @@ export const TasksTable = ({
         id: "dueAt",
         header: t("fields.dueAt"),
         cell: ({ row }) => (
-          <TaskDueLabel
-            dueAt={row.original.dueAt}
-            status={row.original.status}
-          />
+          <div className="space-y-1">
+            <TaskDueLabel
+              dueAt={row.original.dueAt}
+              status={row.original.status}
+            />
+            {row.original.request && (
+              <p className="text-muted-foreground text-xs">
+                {row.original.request.kind === "review"
+                  ? t("request.review")
+                  : t("request.decision")}
+                {row.original.needsClarification
+                  ? ` · ${t("request.clarification")}`
+                  : ` · ${t("request.waiting")}`}
+              </p>
+            )}
+            {row.original.needsNewDue && (
+              <p className="text-amber-700 text-xs dark:text-amber-400">
+                {t("request.needsNewDue")}
+              </p>
+            )}
+          </div>
         ),
         enableSorting: false,
       },

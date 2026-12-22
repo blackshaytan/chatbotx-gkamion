@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useEffect } from "react"
 import type { z } from "zod"
 import { orpc } from "@/lib/orpc/query"
+import { nextRefreshDelay, requestClockTimes } from "../lib/request-actions"
 import type { queueTasksPrivateResponse, TaskTab } from "../schema/public"
 
 export type Queue = z.infer<typeof queueTasksPrivateResponse>
@@ -27,15 +28,18 @@ export const useTaskQueue = (filter: QueueFilter) => {
     if (!data) {
       return
     }
-    const deadline = data.groups.find((group) => group.bucket === "today")
-      ?.data[0]?.dueAt
-    const boundary = deadline ?? data.tomorrowStart
-    // Local clock is used only for elapsed time since receipt, not classification.
-    const elapsed = Math.max(0, Date.now() - dataUpdatedAt)
-    const delay = Math.max(
-      100,
-      boundary.getTime() - data.asOf.getTime() - elapsed + 50,
-    )
+    const points = [
+      ...requestClockTimes([
+        ...data.groups.flatMap((group) => group.data),
+        ...(data.waiting?.data ?? []),
+      ]),
+      data.tomorrowStart,
+      data.nextDayStart,
+    ]
+    const delay = nextRefreshDelay(data.asOf, dataUpdatedAt, points)
+    if (delay === null) {
+      return
+    }
     const timer = setTimeout(() => {
       refetch().catch(() => undefined)
     }, delay)

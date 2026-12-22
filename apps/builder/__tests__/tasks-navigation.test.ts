@@ -45,6 +45,7 @@ describe("bucketList", () => {
       q: null,
       assigneeTeamId: null,
       assigneeUserId: null,
+      requestState: null,
       task: null,
     })
   })

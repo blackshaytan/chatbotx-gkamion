@@ -259,8 +259,7 @@ export const TaskFeed = ({ task, workspaceId }: TaskFeedProps) => {
         <TaskCompleteDialog
           correction={correction}
           onClose={() => setCorrection(null)}
-          taskId={taskId}
-          title={task.title}
+          task={task}
           workspaceId={workspaceId}
         />
       )}

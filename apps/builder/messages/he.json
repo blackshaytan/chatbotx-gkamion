@@ -9533,6 +9533,36 @@
       "description": "The task will not be saved.",
       "stay": "Keep editing",
       "close": "Close"
+    },
+    "request": {
+      "waiting": "Waiting for a supervisor",
+      "waitingList": "Waiting for a reply",
+      "review": "Review",
+      "decision": "Decision",
+      "clarification": "Needs clarification",
+      "none": "No request",
+      "state": "Approval",
+      "claim": "Claim request",
+      "supplement": "Add clarification",
+      "submitReview": "Send for review",
+      "submitDecision": "Request a decision",
+      "reviewer": "Supervisor",
+      "respondBy": "Reply by",
+      "warning": "Reply due soon",
+      "overdue": "Reply overdue",
+      "risk": "The deadline passed while waiting",
+      "noReviewer": "No supervisor is available. The text is kept.",
+      "originalDue": "Original due date",
+      "needsNewDue": "Set a new due date after waiting",
+      "conflict": "The request changed. The latest state is shown.",
+      "question": "Question",
+      "replies": {
+        "accepted": "Accept result",
+        "rework": "Return for rework",
+        "approved": "Approve",
+        "declined": "Decline",
+        "clarify": "Ask for clarification"
+      }
     }
   }
 }

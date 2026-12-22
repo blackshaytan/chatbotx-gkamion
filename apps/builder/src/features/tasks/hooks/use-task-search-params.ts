@@ -30,6 +30,12 @@ export const useTaskSearchParams = () =>
       due: parseAsStringLiteral(taskDueFilters.options),
       contactId: parseAsString,
       conversationId: parseAsString,
+      requestState: parseAsStringLiteral([
+        "review",
+        "decision",
+        "clarification",
+        "none",
+      ]),
       page: parseAsInteger.withDefault(1),
       perPage: parseAsInteger.withDefault(20),
       task: parseAsString,

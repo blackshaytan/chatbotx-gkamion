@@ -251,9 +251,13 @@ export const tasksAuthenticatedAPI = {
         viewerUserId: context.user.id,
       })
       const data = await withTaskUrls(workspaceId, page.data)
+      const allowed = await sessionTaskActionsForMany(context, data)
       return {
         ...page,
-        data: data.map((task) => withTaskPermissions(task, actor)),
+        data: data.map((task, index) => ({
+          ...withTaskPermissions(task, actor),
+          allowedActions: allowed[index],
+        })),
       }
     }),
 
@@ -303,18 +307,28 @@ export const tasksAuthenticatedAPI = {
         viewerUserId: context.user.id,
       })
       const queue = await withQueueUrls(workspaceId, result)
+      const groupTasks = queue.groups.flatMap((group) => group.data)
+      const waitingTasks = queue.waiting?.data ?? []
+      const allowed = await sessionTaskActionsForMany(context, [
+        ...groupTasks,
+        ...waitingTasks,
+      ])
+      let offset = 0
+      const decorate = (task: (typeof groupTasks)[number]) => {
+        const allowedActions = allowed[offset]
+        offset += 1
+        return { ...withTaskPermissions(task, actor), allowedActions }
+      }
       return {
         ...queue,
         groups: queue.groups.map((group) => ({
           ...group,
-          data: group.data.map((task) => withTaskPermissions(task, actor)),
+          data: group.data.map(decorate),
         })),
         ...(queue.waiting && {
           waiting: {
             ...queue.waiting,
-            data: queue.waiting.data.map((task) =>
-              withTaskPermissions(task, actor),
-            ),
+            data: queue.waiting.data.map(decorate),
           },
         }),
       }

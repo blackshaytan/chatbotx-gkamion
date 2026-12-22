@@ -68,6 +68,14 @@ const tasks = rows.map(([title, time, priority, client], index) => {
     commentCount: 0,
     unreadCount: index === 0 ? 2 : 0,
     rescheduleCount: index === 3 ? 1 : 0,
+    requiresReview: false,
+    needsNewDue: false,
+    request: null,
+    reviewerUserId: null,
+    respondBy: null,
+    risk: false,
+    needsClarification: false,
+    executorOverdue: false,
     channel: client ? channel : null,
     targets: client
       ? [
@@ -99,6 +107,7 @@ const queue = ({ asOf = new Date() }) => {
       const data = tasks.filter((t) => t.status !== "done" && matches(t.dueAt))
       return { bucket, data, total: data.length, page: 1, pageCount: 1 }
     }),
+    waiting: { data: [], total: 0, page: 1, pageCount: 0 },
   }
 }
 const query = (name, read) => ({
@@ -143,6 +152,13 @@ export const orpc = {
     removeWatcher: mutation,
     delete: mutation,
     correctResult: mutation,
+    reviewers: query("reviewers", () => ({
+      data: [{ userId: "2", name: "Игорь Руководителев" }],
+    })),
+    submitRequest: mutation,
+    claimRequest: mutation,
+    replyRequest: mutation,
+    supplementRequest: mutation,
     complete: {
       mutationOptions: (config) => ({
         ...config,

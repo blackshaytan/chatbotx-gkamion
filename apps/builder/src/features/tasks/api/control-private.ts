@@ -60,52 +60,59 @@ const requestPayload = (request: {
   outcome: request.outcome,
 })
 
-export const sessionTaskActions = async (
-  context: {
-    user: { id: string }
-    workspace: { id: string }
-    isSupportSession?: boolean
-  },
-  task: Parameters<typeof taskAllowedActions>[0]["task"],
+const noTaskActions = {
+  submitReview: false,
+  submitDecision: false,
+  claim: false,
+  reply: false,
+  supplement: false,
+  intervene: false,
+}
+
+type SessionActionContext = {
+  user: { id: string }
+  workspace: { id: string }
+  isSupportSession?: boolean
+}
+
+export const sessionTaskActionsForMany = async (
+  context: SessionActionContext,
+  tasks: Parameters<typeof taskAllowedActions>[0]["task"][],
 ) => {
   const principal = sessionTaskPrincipal({
     ...context,
     isSupportSession: context.isSupportSession === true,
   })
   if (principal.support) {
-    return {
-      submitReview: false,
-      submitDecision: false,
-      claim: false,
-      reply: false,
-      supplement: false,
-      intervene: false,
-    }
+    return tasks.map(() => noTaskActions)
   }
   try {
     const identity = await taskControlService.requirePrincipal(principal, false)
-    return taskAllowedActions({
-      principal,
-      manage: identity.manage,
-      task,
-    })
+    return tasks.map((task) =>
+      taskAllowedActions({
+        principal,
+        manage: identity.manage,
+        task,
+      }),
+    )
   } catch (error) {
     if (
       error instanceof Error &&
       "httpStatusCode" in error &&
       error.httpStatusCode === 403
     ) {
-      return {
-        submitReview: false,
-        submitDecision: false,
-        claim: false,
-        reply: false,
-        supplement: false,
-        intervene: false,
-      }
+      return tasks.map(() => noTaskActions)
     }
     throw error
   }
+}
+
+export const sessionTaskActions = async (
+  context: SessionActionContext,
+  task: Parameters<typeof taskAllowedActions>[0]["task"],
+) => {
+  const [actions] = await sessionTaskActionsForMany(context, [task])
+  return actions ?? noTaskActions
 }
 
 export const tasksControlAuthenticatedAPI = {

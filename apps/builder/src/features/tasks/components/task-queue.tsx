@@ -65,6 +65,13 @@ export const TaskQueue = ({
     "today"
   return (
     <>
+      <TaskWaitingList
+        filter={filter}
+        onDetails={onDetails}
+        onOpen={(task, pages) => onOpen(task, pages, active)}
+        timezone={data.timezone}
+        waiting={data.waiting}
+      />
       <div className="grid grid-cols-2 gap-1 sm:grid-cols-4 lg:hidden">
         {data.groups.map(({ bucket, total }) => (
           <Button

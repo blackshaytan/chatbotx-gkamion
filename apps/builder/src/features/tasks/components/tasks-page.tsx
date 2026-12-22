@@ -30,6 +30,7 @@ import {
   taskStatusFilters,
   useTaskSearchParams,
 } from "../hooks/use-task-search-params"
+import { nextRefreshDelay, requestClockTimes } from "../lib/request-actions"
 import type { SessionTask } from "../lib/task-actions"
 import { taskAssigneeValue } from "../lib/task-assignee"
 import {
@@ -74,6 +75,13 @@ const priorityLabelKeyByPriority = {
   urgent: "priority.urgent",
 } as const satisfies Record<TaskPriority, string>
 
+const requestStateLabelKey = {
+  review: "request.review",
+  decision: "request.decision",
+  clarification: "request.clarification",
+  none: "request.none",
+} as const
+
 const dueLabelKeyByDue = {
   overdue: "due.overdue",
   today: "due.today",
@@ -117,6 +125,7 @@ export const TasksPage = ({ workspaceId }: TasksPageProps) => {
       assigneeTeamId,
       contactId,
       conversationId,
+      requestState,
       page,
       perPage,
     },
@@ -199,9 +208,10 @@ export const TasksPage = ({ workspaceId }: TasksPageProps) => {
       value: dueFilter,
     })),
   ]
-  const { data, isPending, isError, refetch } = useQuery(
+  const { data, isPending, isError, refetch, dataUpdatedAt } = useQuery(
     orpc.tasksAPI.list.queryOptions({
       enabled: list,
+      refetchOnWindowFocus: "always",
       input: {
         ...filter,
         status:
@@ -214,11 +224,29 @@ export const TasksPage = ({ workspaceId }: TasksPageProps) => {
         assigneeTeamId: assigneeTeamId ?? undefined,
         priority: priority ?? undefined,
         due: bucket ? undefined : (due ?? undefined),
+        requestState: requestState ?? undefined,
         page,
         perPage,
       },
     }),
   )
+  useEffect(() => {
+    if (!(list && data)) {
+      return
+    }
+    const delay = nextRefreshDelay(
+      new Date(dataUpdatedAt),
+      dataUpdatedAt,
+      requestClockTimes(data.data),
+    )
+    if (delay === null) {
+      return
+    }
+    const timer = setTimeout(() => {
+      refetch().catch(() => undefined)
+    }, delay)
+    return () => clearTimeout(timer)
+  }, [data, dataUpdatedAt, list, refetch])
 
   const handleTabChange = async (value: unknown) => {
     if (!(typeof value === "string" && isTaskTab(value))) {
@@ -452,6 +480,53 @@ export const TasksPage = ({ workspaceId }: TasksPageProps) => {
                     {item.label}
                   </SelectItem>
                 ))}
+              </SelectContent>
+            </Select>
+
+            <Select
+              items={[
+                { label: t("filters.any"), value: CLEAR_VALUE },
+                { label: t("request.review"), value: "review" },
+                { label: t("request.decision"), value: "decision" },
+                {
+                  label: t("request.clarification"),
+                  value: "clarification",
+                },
+                { label: t("request.none"), value: "none" },
+              ]}
+              onValueChange={async (value) => {
+                if (value === CLEAR_VALUE) {
+                  await setSearchParams({ requestState: null, page: 1 })
+                  return
+                }
+                if (
+                  value === "review" ||
+                  value === "decision" ||
+                  value === "clarification" ||
+                  value === "none"
+                ) {
+                  await setSearchParams({ requestState: value, page: 1 })
+                }
+              }}
+              value={requestState ?? CLEAR_VALUE}
+            >
+              <SelectTrigger aria-label={t("request.state")}>
+                <SelectValue>
+                  {requestState
+                    ? t(requestStateLabelKey[requestState])
+                    : t("request.state")}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={CLEAR_VALUE}>{t("filters.any")}</SelectItem>
+                <SelectItem value="review">{t("request.review")}</SelectItem>
+                <SelectItem value="decision">
+                  {t("request.decision")}
+                </SelectItem>
+                <SelectItem value="clarification">
+                  {t("request.clarification")}
+                </SelectItem>
+                <SelectItem value="none">{t("request.none")}</SelectItem>
               </SelectContent>
             </Select>
 
