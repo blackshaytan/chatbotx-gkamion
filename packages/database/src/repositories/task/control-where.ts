@@ -1,4 +1,4 @@
-import { type SQL, sql } from "../../client"
+import { type SQL, sql } from "drizzle-orm"
 
 export type TaskRequestState = "review" | "decision" | "clarification" | "none"
 

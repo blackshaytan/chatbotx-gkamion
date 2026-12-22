@@ -1,12 +1,5 @@
-import {
-  and,
-  type DatabaseClient,
-  db,
-  desc,
-  eq,
-  isNull,
-  sql,
-} from "../../client"
+import { sql } from "drizzle-orm"
+import { and, type DatabaseClient, db, desc, eq, isNull } from "../../client"
 import { internalMessageModel, taskModel, taskRequestModel } from "../../schema"
 import type { InternalMessageModel } from "../../types"
 

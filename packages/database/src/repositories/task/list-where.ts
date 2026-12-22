@@ -5,6 +5,8 @@ import {
   type TaskControlListFilter,
 } from "./control-where"
 
+export type { TaskRequestState } from "./control-where"
+
 export type TaskListFilter = TaskControlListFilter & {
   workspaceId: string
   q?: string
