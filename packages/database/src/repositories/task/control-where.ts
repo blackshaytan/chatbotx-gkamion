@@ -173,6 +173,11 @@ export const applyTaskControlWhere = (
     return
   }
   const existing = where.AND
-  const prior = Array.isArray(existing) ? existing : existing ? [existing] : []
+  let prior: TaskWhere[] = []
+  if (Array.isArray(existing)) {
+    prior = existing
+  } else if (existing) {
+    prior = [existing]
+  }
   where.AND = [...prior, ...clauses]
 }
