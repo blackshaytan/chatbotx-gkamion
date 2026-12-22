@@ -27,7 +27,7 @@ import { BaseService } from "../base.service"
 import { notFoundException } from "../errors"
 import { logger } from "../logger"
 import { taskService } from "../task/service"
-import { workspaceApiTokenCacheTag } from "../workspace-api-token/service"
+import { workspaceApiTokenCacheTag } from "../workspace-api-token/cache-tag"
 import { workspaceUsageService } from "../workspace-usage/service"
 
 type ListWorkspaceMembersInput = {

@@ -23,7 +23,7 @@ import {
 } from "../errors"
 import { systemMessageRow } from "../internal-thread/message-rows"
 import { publishToWorkspaceParty } from "../platform/realtime-broadcast"
-import { workspaceApiTokenCacheTag } from "../workspace-api-token/service"
+import { workspaceApiTokenCacheTag } from "../workspace-api-token/cache-tag"
 import type { TaskActor, TaskPrincipal } from "./actor"
 import {
   buildTaskChangeEvents,
