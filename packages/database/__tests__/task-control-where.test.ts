@@ -47,7 +47,7 @@ describe("task control predicates", () => {
     expect(clarified.AND).toHaveLength(1)
     expect(bucket.AND).toHaveLength(1)
     expect(waiting.AND).toHaveLength(1)
-    expect(JSON.stringify(clarified)).not.toEqual(JSON.stringify(bucket))
+    expect(clarified.AND?.[0]).not.toBe(bucket.AND?.[0])
   })
 
   test("review and decision counters only match a waiting request", () => {

@@ -3,7 +3,6 @@ import { OPEN_TASK_STATUSES } from "@chatbotx.io/database/partials"
 import {
   type TaskListFilter,
   taskControlMetricsRepository,
-  taskControlRepository,
   taskRepository,
 } from "@chatbotx.io/database/repositories"
 import { validationException } from "../errors"
@@ -100,10 +99,10 @@ const readContext = async (
   principal: TaskPrincipal,
   asOf: Date,
 ) => {
-  const workspace = await taskControlRepository.lockWorkspace(
+  const workspace = await taskRepository.findWorkspace({
+    workspaceId: principal.workspaceId,
     tx,
-    principal.workspaceId,
-  )
+  })
   if (!workspace) {
     throw taskForbiddenException()
   }
@@ -111,6 +110,7 @@ const readContext = async (
     tx,
     principal,
     workspace.ownerId,
+    false,
   )
   if (!identity.manage) {
     throw taskForbiddenException()

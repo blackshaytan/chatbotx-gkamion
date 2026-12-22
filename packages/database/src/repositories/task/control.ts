@@ -40,18 +40,28 @@ export const taskControlRepository = {
   async audit(tx: DatabaseClient, values: typeof auditLogModel.$inferInsert) {
     await tx.insert(auditLogModel).values(values)
   },
-  async lockMember(tx: DatabaseClient, workspaceId: string, userId: string) {
-    const [row] = await tx
+  async lockMember(
+    tx: DatabaseClient,
+    workspaceId: string,
+    userId: string,
+    lock = true,
+  ) {
+    const query = tx
       .select({ id: member.id, permissions: member.permissions })
       .from(member)
       .where(
         and(eq(member.workspaceId, workspaceId), eq(member.userId, userId)),
       )
-      .for("share")
+    const [row] = lock ? await query.for("share") : await query
     return row
   },
-  async lockToken(tx: DatabaseClient, workspaceId: string, tokenId: string) {
-    const [row] = await tx
+  async lockToken(
+    tx: DatabaseClient,
+    workspaceId: string,
+    tokenId: string,
+    lock = true,
+  ) {
+    const query = tx
       .select({
         id: token.id,
         workspaceId: token.workspaceId,
@@ -61,7 +71,7 @@ export const taskControlRepository = {
       })
       .from(token)
       .where(and(eq(token.workspaceId, workspaceId), eq(token.id, tokenId)))
-      .for("share")
+    const [row] = lock ? await query.for("share") : await query
     return row
   },
   async getSettings(tx: DatabaseClient, workspaceId: string) {
@@ -71,8 +81,13 @@ export const taskControlRepository = {
       .where(eq(settings.workspaceId, workspaceId))
     return row ?? null
   },
-  async findGrant(tx: DatabaseClient, workspaceId: string, userId: string) {
-    const [row] = await tx
+  async findGrant(
+    tx: DatabaseClient,
+    workspaceId: string,
+    userId: string,
+    lock = true,
+  ) {
+    const query = tx
       .select({ id: grant.id })
       .from(grant)
       .innerJoin(
@@ -84,16 +99,17 @@ export const taskControlRepository = {
         ),
       )
       .where(and(eq(grant.workspaceId, workspaceId), eq(grant.userId, userId)))
-      .for("share")
+    const [row] = lock ? await query.for("share") : await query
     return row ?? null
   },
   async findDelegation(
     tx: DatabaseClient,
     workspaceId: string,
     tokenId: string,
+    lock = true,
   ) {
     // A missing member must not make a delegated token look unbound.
-    const [row] = await tx
+    const query = tx
       .select({ binding: delegation, activeMemberId: member.id })
       .from(delegation)
       .leftJoin(
@@ -110,7 +126,9 @@ export const taskControlRepository = {
           eq(delegation.tokenId, tokenId),
         ),
       )
-      .for("share", { of: delegation })
+    const [row] = lock
+      ? await query.for("share", { of: delegation })
+      : await query
     return row ?? null
   },
 }

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest"
 
 const repo = vi.hoisted(() => ({
-  lockWorkspace: vi.fn(),
+  findWorkspace: vi.fn(),
   lockMember: vi.fn(),
   findGrant: vi.fn(),
   count: vi.fn(),
@@ -30,13 +30,13 @@ vi.mock("../../src/notification/service", () => ({
 }))
 vi.mock("@chatbotx.io/database/repositories", () => ({
   taskControlRepository: {
-    lockWorkspace: repo.lockWorkspace,
     lockMember: repo.lockMember,
     lockToken: vi.fn(),
     findGrant: repo.findGrant,
     findDelegation: vi.fn(),
   },
   taskRepository: {
+    findWorkspace: repo.findWorkspace,
     count: repo.count,
     list: repo.list,
     getCardContext: repo.getCardContext,
@@ -64,7 +64,7 @@ const owner = {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  repo.lockWorkspace.mockResolvedValue({ ownerId: "owner", timezone: "UTC" })
+  repo.findWorkspace.mockResolvedValue({ ownerId: "owner", timezone: "UTC" })
   repo.lockMember.mockResolvedValue(null)
   repo.findGrant.mockResolvedValue(null)
   repo.count.mockResolvedValue(2)

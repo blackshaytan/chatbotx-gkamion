@@ -10,22 +10,23 @@ export const resolveControlIdentity = async (
   tx: DatabaseClient,
   principal: TaskPrincipal,
   ownerId: string,
+  lock = true,
 ) => {
   const { workspaceId, userId, tokenId, support } = principal
   if (support !== false) {
     throw taskForbiddenException()
   }
-  const member = await control.lockMember(tx, workspaceId, userId)
+  const member = await control.lockMember(tx, workspaceId, userId, lock)
   const active = userId === ownerId || Boolean(member)
   if (!active) {
     throw taskForbiddenException()
   }
   if (tokenId !== null) {
-    const token = await control.lockToken(tx, workspaceId, tokenId)
+    const token = await control.lockToken(tx, workspaceId, tokenId, lock)
     if (!token) {
       throw taskForbiddenException()
     }
-    const binding = await control.findDelegation(tx, workspaceId, tokenId)
+    const binding = await control.findDelegation(tx, workspaceId, tokenId, lock)
     const delegated = delegatedTaskPrincipal({
       workspaceId,
       token: {
@@ -40,7 +41,9 @@ export const resolveControlIdentity = async (
       throw taskForbiddenException()
     }
   }
-  const granted = Boolean(await control.findGrant(tx, workspaceId, userId))
+  const granted = Boolean(
+    await control.findGrant(tx, workspaceId, userId, lock),
+  )
   const permissions = member?.permissions
   const unrestricted = ownerId === userId || permissions?.superAdmin === true
   return {
