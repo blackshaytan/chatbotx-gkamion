@@ -90,6 +90,12 @@ vi.mock("@chatbotx.io/business", () => ({
   resolveTenantSettings,
   onNotificationsCreated: vi.fn(),
   sendToWorkspaceMember: vi.fn(),
+  taskControlService: {
+    resolveApiAccess: vi.fn(async () => ({ personal: false })),
+  },
+  taskControlQuery: {},
+  taskRequestService: {},
+  taskForbiddenException: () => new Error("forbidden"),
 }))
 
 await import("@/features/tasks/api/public")

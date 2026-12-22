@@ -43,6 +43,7 @@ vi.mock("@chatbotx.io/database/client", () => ({
 vi.mock("@chatbotx.io/database/repositories", () => ({
   taskRepository: repo.task,
   taskControlRepository: { lockWorkspace: vi.fn() },
+  workspaceApiTokenRepository: { deleteByIdForWorkspace: vi.fn() },
   taskRequestRepository: {
     lockActive: vi.fn(async () => null),
     listActiveByTaskIds: vi.fn(async () => []),
@@ -554,6 +555,10 @@ describe("taskService.correctResult", () => {
     { ...original, kind: "comment" },
     { ...original, systemEvent: { type: "status" } },
     { ...original, authorUserId: "u-other" },
+    {
+      ...original,
+      systemEvent: { type: "result", byUserId: "u-1", requestId: "r-1" },
+    },
   ])("rejects a missing, deleted, non-result or foreign event %#", async (message) => {
     repo.thread.findMessage.mockResolvedValue(message)
     await expect(taskService.correctResult(input)).rejects.toThrow()

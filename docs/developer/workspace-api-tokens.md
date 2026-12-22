@@ -698,7 +698,7 @@ Two invariants specific to this scope:
 
 ### Tasks scope
 
-`tasks` covers `/v1/tasks/*` (`apps/builder/src/features/tasks/api/public.ts`): list, get, create, update, complete, delete, watchers and the task feed (`tasks.comments.*`). A token acts with workspace authority: it may change or delete any task. Its `name` is recorded as `createdByLabel` on tasks and `authorLabel` on comments. Linking a contact or conversation needs only `tasks`, not `contacts`/`inbox`. Scope wiring is pinned in `apps/builder/__tests__/tasks-public-api.test.ts`.
+`tasks` covers `/v1/tasks/*` (`apps/builder/src/features/tasks/api/public.ts`): list, get, create, update, complete, delete, watchers, the task feed (`tasks.comments.*`), and the control routes under `/v1/tasks/reviewers`, `/requests`, `/interventions` and `/control`. An unbound token acts with workspace authority: it may change or delete any task, and its `name` is recorded as `createdByLabel` on tasks and `authorLabel` on comments. A token bound to a member acts as that member and cannot use the unbound authority. Personal actions require that binding. Linking a contact or conversation needs only `tasks`, not `contacts`/`inbox`. Scope wiring is pinned in `apps/builder/__tests__/tasks-public-api.test.ts`. Token binding itself stays on the signed-in session API.
 
 ## Adding a new scope value
 

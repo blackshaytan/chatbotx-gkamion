@@ -15,7 +15,7 @@ export const sessionTaskPrincipal = (context: {
   workspaceId: context.workspace.id,
   userId: context.user.id,
   tokenId: null,
-  support: context.isSupportSession !== false,
+  support: context.isSupportSession === true,
 })
 
 export const sessionTaskActor = (context: {

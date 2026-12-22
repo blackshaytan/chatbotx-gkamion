@@ -2859,6 +2859,11 @@ exports[`public API spec — operation naming guard > operation list (operationI
   },
   {
     "method": "POST",
+    "operationId": "tasks.claimRequest",
+    "path": "/v1/tasks/{id}/requests/{requestId}/claim",
+  },
+  {
+    "method": "POST",
     "operationId": "tasks.comments.create",
     "path": "/v1/tasks/{id}/comments",
   },
@@ -2881,6 +2886,31 @@ exports[`public API spec — operation naming guard > operation list (operationI
     "method": "POST",
     "operationId": "tasks.complete",
     "path": "/v1/tasks/{id}/complete",
+  },
+  {
+    "method": "GET",
+    "operationId": "tasks.controlActivity",
+    "path": "/v1/tasks/control/activity",
+  },
+  {
+    "method": "GET",
+    "operationId": "tasks.controlItems",
+    "path": "/v1/tasks/control/items",
+  },
+  {
+    "method": "GET",
+    "operationId": "tasks.controlPerformance",
+    "path": "/v1/tasks/control/performance",
+  },
+  {
+    "method": "GET",
+    "operationId": "tasks.controlSettings",
+    "path": "/v1/tasks/control/settings",
+  },
+  {
+    "method": "GET",
+    "operationId": "tasks.controlSummary",
+    "path": "/v1/tasks/control/summary",
   },
   {
     "method": "POST",
@@ -2908,6 +2938,11 @@ exports[`public API spec — operation naming guard > operation list (operationI
     "path": "/v1/tasks/{id}",
   },
   {
+    "method": "POST",
+    "operationId": "tasks.intervene",
+    "path": "/v1/tasks/{id}/interventions",
+  },
+  {
     "method": "GET",
     "operationId": "tasks.list",
     "path": "/v1/tasks",
@@ -2924,6 +2959,31 @@ exports[`public API spec — operation naming guard > operation list (operationI
   },
   {
     "method": "POST",
+    "operationId": "tasks.replyRequest",
+    "path": "/v1/tasks/{id}/requests/{requestId}/reply",
+  },
+  {
+    "method": "GET",
+    "operationId": "tasks.reviewers",
+    "path": "/v1/tasks/reviewers",
+  },
+  {
+    "method": "PUT",
+    "operationId": "tasks.setControlGrant",
+    "path": "/v1/tasks/control/grants/{userId}",
+  },
+  {
+    "method": "POST",
+    "operationId": "tasks.submitRequest",
+    "path": "/v1/tasks/{id}/requests",
+  },
+  {
+    "method": "POST",
+    "operationId": "tasks.supplementRequest",
+    "path": "/v1/tasks/{id}/requests/{requestId}/supplement",
+  },
+  {
+    "method": "POST",
     "operationId": "tasks.take",
     "path": "/v1/tasks/{id}/take",
   },
@@ -2931,6 +2991,11 @@ exports[`public API spec — operation naming guard > operation list (operationI
     "method": "PATCH",
     "operationId": "tasks.update",
     "path": "/v1/tasks/{id}",
+  },
+  {
+    "method": "PATCH",
+    "operationId": "tasks.updateControlSettings",
+    "path": "/v1/tasks/control/settings",
   },
   {
     "method": "GET",

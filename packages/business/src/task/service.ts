@@ -22,6 +22,7 @@ import {
   taskControlRepository,
   taskRepository,
   taskRequestRepository,
+  workspaceApiTokenRepository,
 } from "@chatbotx.io/database/repositories"
 import { BaseService } from "../base.service"
 import type { ContactAccessScope } from "../contact/service"
@@ -45,7 +46,7 @@ import {
   notificationService,
   notifyTaskSafeLazy,
 } from "../notification/service"
-import { actorLabel, actorUserId, type TaskActor } from "./actor"
+import { actorLabel, actorTokenId, actorUserId, type TaskActor } from "./actor"
 import {
   assertRemindBeforeDue,
   buildTaskChangeEvents,
@@ -211,6 +212,7 @@ class TaskService extends BaseService {
             threadId: thread.id,
             event,
             authorLabel: actorLabel(actor),
+            byTokenId: actorTokenId(actor),
           }),
         ],
         tx,
@@ -492,7 +494,7 @@ class TaskService extends BaseService {
               workspaceId,
               threadId: task.threadId,
               event,
-              byTokenId: actor.kind === "api" ? actor.tokenId : undefined,
+              byTokenId: actorTokenId(actor),
               text:
                 event.type === "due" || event.type === "result"
                   ? text[event.type]
@@ -569,9 +571,7 @@ class TaskService extends BaseService {
       }
       const isAuthor =
         (actor.kind === "user" && actor.userId === original.authorUserId) ||
-        (actor.kind === "api" &&
-          actor.tokenId &&
-          actor.tokenId === event.byTokenId)
+        (actorTokenId(actor) && actorTokenId(actor) === event.byTokenId)
       if (!isAuthor) {
         throw taskForbiddenException()
       }
@@ -582,7 +582,7 @@ class TaskService extends BaseService {
             threadId,
             text,
             authorLabel: actorLabel(actor),
-            byTokenId: actor.kind === "api" ? actor.tokenId : undefined,
+            byTokenId: actorTokenId(actor),
             event: {
               type: "result",
               byUserId: actorUserId(actor),
@@ -908,6 +908,17 @@ class TaskService extends BaseService {
       return
     }
     await handOffReviews(tx, workspaceId, userId, workspace.ownerId, null)
+    const bound = await taskControlRepository.listDelegationsForUser(
+      tx,
+      workspaceId,
+      userId,
+    )
+    for (const row of bound) {
+      await workspaceApiTokenRepository.deleteByIdForWorkspace(
+        { id: row.tokenId, workspaceId },
+        tx,
+      )
+    }
     const tasks = await taskRepository.listAssignedToUser({
       workspaceId,
       userId,

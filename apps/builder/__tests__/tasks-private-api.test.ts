@@ -132,6 +132,37 @@ vi.mock("@chatbotx.io/business", () => ({
     task.createdByUserId === actor.userId ||
     task.assigneeUserId === actor.userId ||
     assigneeTeamMemberIds.includes(actor.userId),
+  taskAllowedActions: () => ({
+    submitReview: false,
+    submitDecision: false,
+    claim: false,
+    reply: false,
+    supplement: false,
+    intervene: false,
+  }),
+  taskControlService: {
+    requirePrincipal: vi.fn(async () => ({ manage: false })),
+    listReviewers: vi.fn(),
+    getSettings: vi.fn(),
+    updateSettings: vi.fn(),
+    setGrant: vi.fn(),
+    intervene: vi.fn(),
+    listTokenBindings: vi.fn(),
+    bindToken: vi.fn(),
+    unbindToken: vi.fn(),
+  },
+  taskControlQuery: {
+    summary: vi.fn(),
+    performance: vi.fn(),
+    items: vi.fn(),
+    activity: vi.fn(),
+  },
+  taskRequestService: {
+    submit: vi.fn(),
+    claim: vi.fn(),
+    reply: vi.fn(),
+    supplement: vi.fn(),
+  },
   canDeleteTask: ({
     actor,
     task,

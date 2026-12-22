@@ -13,6 +13,7 @@ export type TaskRequestView = {
   revision: number
   kind: TaskRequestModel["kind"]
   phase: "waiting" | "clarification"
+  requesterUserId: string
   reviewerUserId: string
   respondBy: Date | null
   warningAt: Date | null
@@ -125,6 +126,7 @@ export const toTaskRequestView = (
     revision: request.revision,
     kind: request.kind,
     phase: request.phase,
+    requesterUserId: request.requesterUserId,
     reviewerUserId: request.reviewerUserId,
     respondBy: request.respondBy,
     warningAt: request.warningAt,

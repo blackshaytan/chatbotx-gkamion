@@ -207,6 +207,8 @@ const COMMAND_NAME_OVERRIDES: Readonly<Record<string, string>> = {
   "GET /v1/mini-apps/{id}/whatsapp-preview": "mini-apps:whatsapp-preview",
   "GET /v1/conversations/{conversationId}/messages/{messageId}/flow-response":
     "conversations:flow-response:get",
+  "GET /v1/tasks/control/settings": "tasks:control-settings",
+  "PATCH /v1/tasks/control/settings": "tasks:control-settings:update",
 }
 
 export function pathAndMethodToCommandName(

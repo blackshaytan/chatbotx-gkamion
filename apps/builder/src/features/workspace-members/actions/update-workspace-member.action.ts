@@ -40,6 +40,7 @@ export const updateWorkspaceMemberAction = workspaceActionClient
       )
     }
 
+    // Task supervision lives in TaskControlGrant and is never written here.
     const updateInput =
       canRestrictMemberPermissions() && workspaceMember.role !== "owner"
         ? {

@@ -31,6 +31,8 @@ vi.mock("@chatbotx.io/database/client", () => ({
 }))
 vi.mock("@chatbotx.io/database/repositories", () => ({
   taskRepository: repo.task,
+  taskControlRepository: { lockWorkspace: vi.fn() },
+  workspaceApiTokenRepository: { deleteByIdForWorkspace: vi.fn() },
   taskRequestRepository: {
     listActiveByTaskIds: vi.fn(async () => []),
   },

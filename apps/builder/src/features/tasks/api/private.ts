@@ -51,6 +51,10 @@ import {
   uploadTaskAttachmentRequest,
   uploadTaskAttachmentResponse,
 } from "../schema/public"
+import {
+  sessionTaskActions,
+  tasksControlAuthenticatedAPI,
+} from "./control-private"
 
 const tags = ["Tasks"]
 
@@ -225,6 +229,7 @@ const taskAttachmentsPrivateRouter = {
 }
 
 export const tasksAuthenticatedAPI = {
+  ...tasksControlAuthenticatedAPI,
   list: authorizedAPI
     .route({
       method: "GET",
@@ -335,7 +340,10 @@ export const tasksAuthenticatedAPI = {
           viewerUserId: context.user.id,
         }),
       )
-      return withTaskPermissions(task, actor)
+      return {
+        ...withTaskPermissions(task, actor),
+        allowedActions: await sessionTaskActions(context, task),
+      }
     }),
 
   create: authorizedAPI

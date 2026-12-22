@@ -349,3 +349,14 @@ describe("pathAndMethodToCommandName — repeating broadcasts", () => {
     expect(existing).not.toContain("broadcasts:occurrences:list")
   })
 })
+
+describe("pathAndMethodToCommandName — task control settings", () => {
+  test("GET and PATCH keep distinct commands", () => {
+    expect(
+      pathAndMethodToCommandName("/v1/tasks/control/settings", "GET"),
+    ).toBe("tasks:control-settings")
+    expect(
+      pathAndMethodToCommandName("/v1/tasks/control/settings", "PATCH"),
+    ).toBe("tasks:control-settings:update")
+  })
+})

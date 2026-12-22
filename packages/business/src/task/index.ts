@@ -1,7 +1,11 @@
 export * from "./actor"
 export * from "./control-access"
 export { taskControlQuery } from "./control-query"
-export { taskControlService } from "./control-service"
+export {
+  type TaskApiAccess,
+  taskAllowedActions,
+  taskControlService,
+} from "./control-service"
 export * from "./permissions"
 export type { QueuePage, TaskQueueInput } from "./queue"
 export { taskRequestService } from "./request-service"

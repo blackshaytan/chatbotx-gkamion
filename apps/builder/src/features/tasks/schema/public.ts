@@ -1,6 +1,8 @@
 import {
   internalMessageKinds,
   isValidTaskBucketFilter,
+  requestKinds,
+  requestPhases,
   TASK_LIMITS,
   taskBuckets,
   taskControlActions,
@@ -73,6 +75,25 @@ export const taskPublicResource = z.object({
   createdAt: z.date(),
   updatedAt: z.date(),
   url: z.string().describe("Link to the task page in the web app."),
+  requiresReview: z.boolean(),
+  needsNewDue: z.boolean(),
+  request: z
+    .object({
+      id: z.string(),
+      revision: z.number().int().positive(),
+      kind: requestKinds,
+      phase: requestPhases.exclude(["resolved"]),
+      requesterUserId: z.string(),
+      reviewerUserId: z.string(),
+      respondBy: z.date().nullable(),
+      warningAt: z.date().nullable(),
+    })
+    .nullable(),
+  reviewerUserId: z.string().nullable(),
+  respondBy: z.date().nullable(),
+  risk: z.boolean(),
+  needsClarification: z.boolean(),
+  executorOverdue: z.boolean(),
 })
 
 const assigneeFields = {
@@ -226,6 +247,18 @@ export const taskFilterFields = {
     .describe(
       "Only tasks linked to this conversation. Get it from `conversations.list`.",
     ),
+  requestState: z
+    .enum(["review", "decision", "clarification", "none"])
+    .optional()
+    .describe(
+      "`review` or `decision` selects waiting requests of that kind. `clarification` selects a paused decision. `none` selects tasks with no active request.",
+    ),
+  waiting: z
+    .union([z.boolean(), z.stringbool()])
+    .optional()
+    .describe(
+      "Open tasks waiting for a supervisor. Cannot combine with `bucket`. Further waiting pages use `tasks.list`.",
+    ),
 }
 
 const bucketError = {
@@ -234,18 +267,32 @@ const bucketError = {
     "A queue bucket cannot be combined with a due filter or closed status.",
 }
 
+const waitingBucketError = {
+  path: ["waiting"],
+  message: "Waiting tasks are listed separately from a queue bucket.",
+}
+
 export const listTasksPublicRequest = withPublicPaging(
   z.object(taskFilterFields),
-).refine(isValidTaskBucketFilter, bucketError)
+)
+  .refine(isValidTaskBucketFilter, bucketError)
+  .refine((input) => !(input.waiting && input.bucket), waitingBucketError)
 
 export const countTasksPublicRequest = z
   .object(taskFilterFields)
   .refine(isValidTaskBucketFilter, bucketError)
+  .refine((input) => !(input.waiting && input.bucket), waitingBucketError)
 
 export const queueTasksPublicRequest = withPublicPaging(
   z
     .object(taskFilterFields)
-    .omit({ q: true, due: true, status: true, priority: true })
+    .omit({
+      q: true,
+      due: true,
+      status: true,
+      priority: true,
+      requestState: true,
+    })
     .extend({
       asOf: z.iso
         .datetime({ offset: true })
@@ -262,6 +309,10 @@ export const queueTasksPublicRequest = withPublicPaging(
   .refine(({ page, asOf }) => !asOf || page > 1, {
     path: ["asOf"],
     message: "Only subsequent pages can specify the deadline reference time.",
+  })
+  .refine(({ waiting }) => !waiting, {
+    path: ["waiting"],
+    message: "Page waiting tasks with `tasks.list` and `waiting=true`.",
   })
 
 export const countTasksResponse = z.object({ total: z.number().int() })
@@ -339,6 +390,16 @@ export const taskCommentPublicResource = z.object({
 export const taskPrivateResource = taskPublicResource.extend({
   canModify: z.boolean(),
   canTake: z.boolean(),
+  allowedActions: z
+    .object({
+      submitReview: z.boolean(),
+      submitDecision: z.boolean(),
+      claim: z.boolean(),
+      reply: z.boolean(),
+      supplement: z.boolean(),
+      intervene: z.boolean(),
+    })
+    .optional(),
   unreadCount: z
     .number()
     .int()
@@ -366,6 +427,10 @@ const queueResponse = <T extends z.ZodType>(resource: T) =>
         page: z.number().int().positive(),
       }),
     ),
+    waiting: publicListResponse(resource).extend({
+      total: z.number().int().nonnegative(),
+      page: z.number().int().positive(),
+    }),
   })
 
 export const queueTasksPublicResponse = queueResponse(taskPublicResource)

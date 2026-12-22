@@ -111,6 +111,7 @@ const readContext = async (
     principal,
     workspace.ownerId,
     false,
+    false,
   )
   if (!identity.manage) {
     throw taskForbiddenException()

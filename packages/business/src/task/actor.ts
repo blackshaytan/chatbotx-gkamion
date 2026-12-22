@@ -14,6 +14,8 @@ export type TaskActor =
       isOwner: boolean
       /** Workspace `superAdmin` permission, including a platform support session. */
       isWorkspaceAdmin?: boolean
+      /** Present when a bound workspace token acts as this member. */
+      tokenId?: string
     }
   | { kind: "api"; label: string; tokenId?: string }
   | { kind: "flow"; label: string }
@@ -23,3 +25,6 @@ export const actorUserId = (actor: TaskActor): string | null =>
 
 export const actorLabel = (actor: TaskActor): string | null =>
   actor.kind === "user" ? null : actor.label
+
+export const actorTokenId = (actor: TaskActor): string | undefined =>
+  actor.kind === "flow" ? undefined : actor.tokenId

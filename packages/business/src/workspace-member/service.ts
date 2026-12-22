@@ -27,6 +27,7 @@ import { BaseService } from "../base.service"
 import { notFoundException } from "../errors"
 import { logger } from "../logger"
 import { taskService } from "../task/service"
+import { workspaceApiTokenCacheTag } from "../workspace-api-token/service"
 import { workspaceUsageService } from "../workspace-usage/service"
 
 type ListWorkspaceMembersInput = {
@@ -164,6 +165,7 @@ export class WorkspaceMemberService extends BaseService {
       await this.invalidateCacheTags([
         `workspaces:${workspaceId}:workspace-members`,
         workspaceMemberCacheTag(member.userId),
+        workspaceApiTokenCacheTag(workspaceId),
       ])
       await this.audit(
         "delete",

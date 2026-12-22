@@ -11,6 +11,7 @@ export const resolveControlIdentity = async (
   principal: TaskPrincipal,
   ownerId: string,
   lock = true,
+  write = true,
 ) => {
   const { workspaceId, userId, tokenId, support } = principal
   if (support !== false) {
@@ -35,7 +36,7 @@ export const resolveControlIdentity = async (
       },
       delegation: binding?.binding ?? null,
       active: Boolean(member && binding?.activeMemberId === member.id),
-      write: true,
+      write,
     })
     if (delegated?.userId !== userId) {
       throw taskForbiddenException()
@@ -48,6 +49,8 @@ export const resolveControlIdentity = async (
   const unrestricted = ownerId === userId || permissions?.superAdmin === true
   return {
     manage: canManageTasks({ userId, ownerId, active, support, granted }),
+    isOwner: userId === ownerId,
+    isWorkspaceAdmin: member?.permissions?.superAdmin === true,
     accessScope: {
       hideTargets: !(
         unrestricted ||
