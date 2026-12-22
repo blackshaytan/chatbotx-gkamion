@@ -1,7 +1,4 @@
-import {
-  type TaskWithRelations,
-  taskControlIndicators,
-} from "@chatbotx.io/database/repositories"
+import type { TaskWithRelations } from "@chatbotx.io/database/repositories"
 import type { TaskModel, TaskRequestModel } from "@chatbotx.io/database/types"
 
 export type TaskTargetView = {
@@ -103,6 +100,19 @@ const toTargetViews = (
 
 const isOpen = (status: TaskModel["status"]) =>
   status === "todo" || status === "in_progress"
+
+const taskControlIndicators = (task: {
+  open: boolean
+  controlled: boolean
+  waiting: boolean
+  pastDue: boolean
+  needsNewDue: boolean
+}) => ({
+  controlled: task.open && task.controlled,
+  risk: task.open && task.waiting && task.pastDue,
+  executorOverdue:
+    task.open && !task.waiting && task.pastDue && !task.needsNewDue,
+})
 
 export const toTaskRequestView = (
   request: TaskRequestModel | undefined,
