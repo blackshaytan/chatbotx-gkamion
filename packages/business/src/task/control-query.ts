@@ -2,9 +2,9 @@ import { type DatabaseClient, db } from "@chatbotx.io/database/client"
 import { OPEN_TASK_STATUSES } from "@chatbotx.io/database/partials"
 import {
   type TaskListFilter,
-  taskControlMetricsRepository,
   taskRepository,
 } from "@chatbotx.io/database/repositories"
+import { taskControlMetricsRepository } from "@chatbotx.io/database/repositories/task-control-metrics"
 import { validationException } from "../errors"
 import { toTaskMessageView } from "../internal-thread/view"
 import type { TaskPrincipal } from "./actor"

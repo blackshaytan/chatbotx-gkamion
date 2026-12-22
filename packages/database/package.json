@@ -66,6 +66,7 @@
     "./queries/google-click": "./src/queries/google-click.ts",
     "./repositories": "./src/repositories/index.ts",
     "./repositories/contact-inbox-post": "./src/repositories/contact-inbox-post/index.ts",
+    "./repositories/task-control-metrics": "./src/repositories/task/control-metrics.ts",
     "./schema": "./src/schema/index.ts",
     "./types": "./src/types.ts",
     "./utils": "./src/utils.ts"

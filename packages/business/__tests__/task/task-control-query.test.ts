@@ -43,13 +43,15 @@ vi.mock("@chatbotx.io/database/repositories", () => ({
     listVisibleTargetIds: vi.fn(),
     listTeamIdsForUser: vi.fn(async () => []),
   },
+  taskRequestRepository: {
+    listActiveByTaskIds: repo.listActiveByTaskIds,
+  },
+}))
+vi.mock("@chatbotx.io/database/repositories/task-control-metrics", () => ({
   taskControlMetricsRepository: {
     performance: repo.performance,
     activity: repo.activity,
     listByIds: repo.listByIds,
-  },
-  taskRequestRepository: {
-    listActiveByTaskIds: repo.listActiveByTaskIds,
   },
 }))
 
