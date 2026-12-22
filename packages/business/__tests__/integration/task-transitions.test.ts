@@ -1,13 +1,15 @@
 // @vitest-environment node
 
-import { db, eq, inArray } from "@chatbotx.io/database/client"
+import { and, db, eq, inArray } from "@chatbotx.io/database/client"
 import { internalThreadRepository } from "@chatbotx.io/database/repositories"
 import {
   inboxTeamMemberModel,
   inboxTeamModel,
   internalMessageModel,
   internalThreadModel,
+  taskControlGrantModel,
   taskModel,
+  taskNotificationOutboxModel,
   taskRequestModel,
   userModel,
   workspaceMemberModel,
@@ -15,6 +17,7 @@ import {
 } from "@chatbotx.io/database/schema"
 import { createId } from "@chatbotx.io/utils"
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest"
+import { taskRequestService } from "../../src/task/request-service"
 import { taskService } from "../../src/task/service"
 
 const ALLOWED_TEST_HOSTNAMES = new Set([
@@ -83,6 +86,13 @@ const calendarSnapshot = {
   warningMinutes: 60,
   responseMinutes: 120,
 }
+
+const principal = (userId: string, support = false) => ({
+  workspaceId,
+  userId,
+  tokenId: null,
+  support,
+})
 
 const createTaskFixture = async () => {
   const threadId = createId()
@@ -477,6 +487,300 @@ describe.skipIf(!canRunTaskTransitionDbTests())(
         await db
           .delete(workspaceModel)
           .where(eq(workspaceModel.id, isolatedWorkspaceId))
+      }
+    })
+
+    test("review concurrent acceptance results in one success, one conflict, status done, two requestId events and two outbox records", async () => {
+      const { taskId, threadId } = await createTaskFixture()
+      await db
+        .update(taskModel)
+        .set({ assigneeUserId: member1Id, assigneeTeamId: null })
+        .where(eq(taskModel.id, taskId))
+
+      const { request } = await taskRequestService.submit({
+        principal: principal(member1Id),
+        id: taskId,
+        kind: "review",
+        text: "Result submitted for review",
+        reviewerUserId: ownerId,
+      })
+
+      const current = {
+        id: taskId,
+        requestId: request.id,
+        revision: request.revision,
+      }
+
+      const attempts = await Promise.allSettled([
+        taskRequestService.reply({
+          ...current,
+          principal: principal(ownerId),
+          reply: "accepted",
+          text: "Accepted by reviewer 1",
+        }),
+        taskRequestService.reply({
+          ...current,
+          principal: principal(ownerId),
+          reply: "accepted",
+          text: "Accepted by reviewer 2",
+        }),
+      ])
+
+      expect(attempts.filter((r) => r.status === "fulfilled")).toHaveLength(1)
+      expect(attempts.filter((r) => r.status === "rejected")).toHaveLength(1)
+      expect(attempts.find((r) => r.status === "rejected")).toMatchObject({
+        reason: { httpStatusCode: 409 },
+      })
+
+      const [updatedTask] = await db
+        .select()
+        .from(taskModel)
+        .where(eq(taskModel.id, taskId))
+      expect(updatedTask?.status).toBe("done")
+      expect(updatedTask?.completedAt).toBeInstanceOf(Date)
+
+      const messages = await db
+        .select()
+        .from(internalMessageModel)
+        .where(eq(internalMessageModel.threadId, threadId))
+      const requestEvents = messages.filter(
+        (m) =>
+          m.systemEvent?.type === "request" &&
+          m.systemEvent.requestId === request.id,
+      )
+      expect(requestEvents).toHaveLength(2)
+
+      const outbox = await db
+        .select()
+        .from(taskNotificationOutboxModel)
+        .where(eq(taskNotificationOutboxModel.taskId, taskId))
+      expect(outbox).toHaveLength(2)
+    })
+
+    test("decision lifecycle through clarify, supplement, approved reaches in_progress and rejects stale revision", async () => {
+      const { taskId } = await createTaskFixture()
+      await db
+        .update(taskModel)
+        .set({ assigneeUserId: member1Id, assigneeTeamId: null })
+        .where(eq(taskModel.id, taskId))
+
+      const { request: initialReq } = await taskRequestService.submit({
+        principal: principal(member1Id),
+        id: taskId,
+        kind: "decision",
+        text: "Need budget decision",
+        reviewerUserId: ownerId,
+      })
+
+      const { request: clarifiedReq } = await taskRequestService.reply({
+        id: taskId,
+        requestId: initialReq.id,
+        revision: initialReq.revision,
+        principal: principal(ownerId),
+        reply: "clarify",
+        text: "Please provide quotes",
+      })
+      expect(clarifiedReq.phase).toBe("clarification")
+
+      // Stale revision rejected
+      await expect(
+        taskRequestService.supplement({
+          id: taskId,
+          requestId: initialReq.id,
+          revision: initialReq.revision,
+          principal: principal(member1Id),
+          text: "Stale revision supplement",
+        }),
+      ).rejects.toMatchObject({ httpStatusCode: 409 })
+
+      const { request: supplementedReq } = await taskRequestService.supplement({
+        id: taskId,
+        requestId: clarifiedReq.id,
+        revision: clarifiedReq.revision,
+        principal: principal(member1Id),
+        text: "Quotes attached and details provided",
+      })
+      expect(supplementedReq.phase).toBe("waiting")
+
+      const { task: approvedTask, request: approvedReq } =
+        await taskRequestService.reply({
+          id: taskId,
+          requestId: supplementedReq.id,
+          revision: supplementedReq.revision,
+          principal: principal(ownerId),
+          reply: "approved",
+          text: "Decision approved",
+        })
+
+      expect(approvedReq.phase).toBe("resolved")
+      expect(approvedReq.outcome).toBe("approved")
+      expect(approvedTask.status).toBe("in_progress")
+
+      const [dbTask] = await db
+        .select()
+        .from(taskModel)
+        .where(eq(taskModel.id, taskId))
+      expect(dbTask?.status).toBe("in_progress")
+    })
+
+    test("enforces restrictions on self-approval, missing permissions, support session, wrong assignee and direct completion", async () => {
+      const { taskId } = await createTaskFixture()
+      await db
+        .update(taskModel)
+        .set({ assigneeUserId: member1Id, assigneeTeamId: null })
+        .where(eq(taskModel.id, taskId))
+
+      // 1. Wrong assignee cannot submit
+      await expect(
+        taskRequestService.submit({
+          principal: principal(member2Id),
+          id: taskId,
+          kind: "review",
+          text: "Wrong assignee submission",
+          reviewerUserId: ownerId,
+        }),
+      ).rejects.toThrow()
+
+      // 2. Self-approval forbidden (cannot designate self as reviewer)
+      await expect(
+        taskRequestService.submit({
+          principal: principal(member1Id),
+          id: taskId,
+          kind: "review",
+          text: "Self review",
+          reviewerUserId: member1Id,
+        }),
+      ).rejects.toThrow()
+
+      // Valid submit to proceed with reply checks
+      const { request } = await taskRequestService.submit({
+        principal: principal(member1Id),
+        id: taskId,
+        kind: "review",
+        text: "Valid review submit",
+        reviewerUserId: ownerId,
+      })
+
+      // 3. Member without control permissions cannot reply
+      await expect(
+        taskRequestService.reply({
+          id: taskId,
+          requestId: request.id,
+          revision: request.revision,
+          principal: principal(member2Id),
+          reply: "accepted",
+        }),
+      ).rejects.toThrow()
+
+      // 4. Support session cannot reply
+      await expect(
+        taskRequestService.reply({
+          id: taskId,
+          requestId: request.id,
+          revision: request.revision,
+          principal: principal(ownerId, true),
+          reply: "accepted",
+        }),
+      ).rejects.toThrow()
+
+      // 5. Direct completion via taskService.complete is blocked when active request exists
+      await expect(
+        taskService.complete({
+          workspaceId,
+          id: taskId,
+          actor: { kind: "user", userId: member1Id, isOwner: false },
+          result: "Bypassing active request",
+        }),
+      ).rejects.toMatchObject({ httpStatusCode: 409 })
+    })
+
+    test("claim with explicit grant on member2Id preserves respondBy and assignee, while rework requires a future dueAt", async () => {
+      const [member2Row] = await db
+        .select({ id: workspaceMemberModel.id })
+        .from(workspaceMemberModel)
+        .where(
+          and(
+            eq(workspaceMemberModel.workspaceId, workspaceId),
+            eq(workspaceMemberModel.userId, member2Id),
+          ),
+        )
+
+      await db.insert(taskControlGrantModel).values({
+        id: createId(),
+        workspaceId,
+        memberId: member2Row.id,
+        userId: member2Id,
+        grantedByUserId: ownerId,
+      })
+
+      try {
+        const { taskId } = await createTaskFixture()
+        await db
+          .update(taskModel)
+          .set({ assigneeUserId: member1Id, assigneeTeamId: null })
+          .where(eq(taskModel.id, taskId))
+
+        const { request: initialReq } = await taskRequestService.submit({
+          principal: principal(member1Id),
+          id: taskId,
+          kind: "review",
+          text: "Review for claim test",
+          reviewerUserId: ownerId,
+        })
+
+        const initialRespondBy = initialReq.respondBy
+
+        const { request: claimedReq, task: claimedTask } =
+          await taskRequestService.claim({
+            principal: principal(member2Id),
+            id: taskId,
+            requestId: initialReq.id,
+            revision: initialReq.revision,
+          })
+
+        expect(claimedReq.reviewerUserId).toBe(member2Id)
+        expect(claimedReq.respondBy).toEqual(initialRespondBy)
+        expect(claimedTask.assigneeUserId).toBe(member1Id)
+
+        // Rework requires future due date; past date rejected
+        const pastDue = new Date(Date.now() - 24 * 60 * 60_000)
+        await expect(
+          taskRequestService.reply({
+            id: taskId,
+            requestId: claimedReq.id,
+            revision: claimedReq.revision,
+            principal: principal(member2Id),
+            reply: "rework",
+            text: "Rework needed",
+            dueAt: pastDue,
+          }),
+        ).rejects.toThrow()
+
+        const futureDue = new Date(Date.now() + 7 * 24 * 60 * 60_000)
+        const { request: reworkReq, task: reworkTask } =
+          await taskRequestService.reply({
+            id: taskId,
+            requestId: claimedReq.id,
+            revision: claimedReq.revision,
+            principal: principal(member2Id),
+            reply: "rework",
+            text: "Rework with future due",
+            dueAt: futureDue,
+          })
+
+        expect(reworkReq.phase).toBe("resolved")
+        expect(reworkReq.outcome).toBe("rework")
+        expect(reworkTask.status).toBe("in_progress")
+        expect(reworkTask.dueAt).toEqual(futureDue)
+      } finally {
+        await db
+          .delete(taskControlGrantModel)
+          .where(
+            and(
+              eq(taskControlGrantModel.workspaceId, workspaceId),
+              eq(taskControlGrantModel.userId, member2Id),
+            ),
+          )
       }
     })
   },
