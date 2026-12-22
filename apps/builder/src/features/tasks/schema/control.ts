@@ -297,6 +297,7 @@ export const controlMetrics = z.enum([
   "returned",
   "unclaimed",
 ])
+export type ControlMetric = z.infer<typeof controlMetrics>
 
 const asOf = z.iso
   .datetime({ offset: true })

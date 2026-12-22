@@ -12,16 +12,20 @@ import {
 import { Form } from "@chatbotx.io/ui/components/ui/form"
 import { Label } from "@chatbotx.io/ui/components/ui/label"
 import { ScrollArea } from "@chatbotx.io/ui/components/ui/scroll-area"
+import { Switch } from "@chatbotx.io/ui/components/ui/switch"
 import { cn } from "@chatbotx.io/ui/lib/utils"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useHookFormAction } from "@next-safe-action/adapter-react-hook-form/hooks"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Loader2Icon } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { useTranslations } from "next-intl"
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { canRestrictMemberPermissions } from "@/env"
 import { useInvalidateUsers } from "@/features/users/provider/user-hook"
+import { authClient } from "@/lib/auth/auth-client"
+import { orpc } from "@/lib/orpc/query"
 import { updateWorkspaceMemberAction } from "../actions/update-workspace-member.action"
 import { getSuperAdminPermissions } from "../helpers"
 import { useWorkspaceMemberPermissionsCoupling } from "../hooks/use-permissions-coupling"
@@ -70,6 +74,7 @@ export function UpdateWorkspaceMemberDialog({
             submitHandler={onSuccess}
             workspaceMember={workspaceMember}
           />
+          <TaskControlGrantField workspaceMember={workspaceMember} />
         </ScrollArea>
       </DialogContent>
     </Dialog>
@@ -291,5 +296,105 @@ export function UpdateWorkspaceMemberForm({
         </div>
       </form>
     </Form>
+  )
+}
+
+function TaskControlGrantField({
+  workspaceMember,
+}: {
+  workspaceMember: WorkspaceMemberResource | null
+}) {
+  const t = useTranslations("tasks")
+  const common = useTranslations()
+  const { data: session } = authClient.useSession()
+  const queryClient = useQueryClient()
+  const workspaceId = workspaceMember?.workspaceId ?? ""
+  const userId = workspaceMember?.userId ?? ""
+  const owner = useQuery(
+    orpc.tasksAPI.listTokenBindings.queryOptions({
+      input: { workspaceId },
+      enabled: Boolean(workspaceId),
+      retry: false,
+    }),
+  )
+  const reviewers = useQuery(
+    orpc.tasksAPI.reviewers.queryOptions({
+      input: { workspaceId },
+      enabled: owner.isSuccess && Boolean(workspaceId),
+      retry: false,
+    }),
+  )
+  const granted = (reviewers.data?.data ?? []).some(
+    (reviewer) => reviewer.userId === userId,
+  )
+  const [enabled, setEnabled] = useState(granted)
+  useEffect(() => {
+    setEnabled(granted)
+  }, [granted])
+  const save = useMutation(
+    orpc.tasksAPI.setControlGrant.mutationOptions({
+      onError: (error) => {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : common("messages.unknownError"),
+        )
+      },
+      onSuccess: async () => {
+        toast.success(
+          common("messages.updatedSuccess", {
+            feature: t("control.grant"),
+          }),
+        )
+        await queryClient.invalidateQueries({
+          queryKey: orpc.tasksAPI.reviewers.key(),
+        })
+      },
+    }),
+  )
+
+  if (
+    !(
+      owner.isSuccess &&
+      workspaceMember &&
+      session?.user.id &&
+      userId !== session.user.id
+    )
+  ) {
+    return null
+  }
+
+  return (
+    <div className="me-3 mt-6 flex flex-col gap-3">
+      <Label htmlFor="task-control-grant">{t("control.grant")}</Label>
+      <p className="text-muted-foreground text-sm">{t("control.grantHint")}</p>
+      <div className="flex items-center gap-2">
+        <Switch
+          checked={enabled}
+          id="task-control-grant"
+          onCheckedChange={setEnabled}
+        />
+        <span className="text-sm">{t("control.grant")}</span>
+      </div>
+      {enabled ? null : (
+        <p className="text-muted-foreground text-sm">
+          {t("control.revokeHint")}
+        </p>
+      )}
+      <Button
+        disabled={save.isPending || enabled === granted}
+        onClick={() =>
+          save.mutate({
+            workspaceId,
+            userId,
+            enabled,
+          })
+        }
+        size="sm"
+        type="button"
+      >
+        {t("control.grantSave")}
+      </Button>
+    </div>
   )
 }

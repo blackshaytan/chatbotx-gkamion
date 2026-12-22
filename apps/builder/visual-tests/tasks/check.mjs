@@ -123,8 +123,15 @@ await run(async ({ page, width, capture }) => {
     await page.locator("#staff-task-4").waitFor()
   }
 
+  await page.getByText("Контроль", { exact: true }).click()
+  await page.getByRole("button", { name: /На проверке/ }).waitFor()
+  await page.getByText("Ожидаемый ответ руководителя").waitFor()
+  await capture("control")
+  const controlOverflow = await overflow(page)
+
   // Проверка переполнения в самом конце после всех скриншотов
   const listOverflow = await overflow(page)
   assert(!queueOverflow, "Горизонтальное переполнение очереди")
   assert(!listOverflow, "Горизонтальное переполнение списка")
+  assert(!controlOverflow, "Горизонтальное переполнение контроля")
 })

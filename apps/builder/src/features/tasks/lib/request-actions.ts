@@ -54,6 +54,15 @@ export const isTaskConflict = (error: unknown) => {
   return code === "CONFLICT" || status === 409
 }
 
+export const isTaskForbidden = (error: unknown) => {
+  if (!error || typeof error !== "object") {
+    return false
+  }
+  const code = "code" in error ? error.code : undefined
+  const status = "status" in error ? error.status : undefined
+  return code === "FORBIDDEN" || status === 403
+}
+
 export const requestClockTimes = (
   tasks: Pick<SessionTask, "dueAt" | "respondBy" | "request">[],
 ): Date[] =>

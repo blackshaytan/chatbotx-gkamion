@@ -6,11 +6,13 @@ import {
   taskStatusValues,
 } from "@chatbotx.io/database/partials"
 import {
+  parseAsBoolean,
   parseAsInteger,
   parseAsString,
   parseAsStringLiteral,
   useQueryStates,
 } from "nuqs"
+import { controlMetrics } from "../schema/control"
 import { taskTabs } from "../schema/public"
 
 export const taskStatusFilters = ["open", ...taskStatusValues] as const
@@ -19,7 +21,15 @@ export type { TaskTab } from "../schema/public"
 export const useTaskSearchParams = () =>
   useQueryStates(
     {
-      view: parseAsStringLiteral(["queue", "list"]).withDefault("queue"),
+      view: parseAsStringLiteral(["queue", "list", "control"]).withDefault(
+        "queue",
+      ),
+      metric: parseAsStringLiteral(controlMetrics.options),
+      repeatedMoves: parseAsBoolean,
+      returned: parseAsBoolean,
+      unclaimed: parseAsBoolean,
+      responseOverdue: parseAsBoolean,
+      withoutDue: parseAsBoolean,
       bucket: parseAsStringLiteral(taskBuckets.options),
       q: parseAsString,
       assigneeUserId: parseAsString,

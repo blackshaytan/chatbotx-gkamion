@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -27,6 +28,36 @@ const clickCheckbox = async (node: Element) => {
     await Promise.resolve()
   })
 }
+
+vi.mock("@/lib/orpc/query", () => ({
+  orpc: {
+    tasksAPI: {
+      listTokenBindings: {
+        key: () => ["task-token-bindings"],
+        queryOptions: () => ({
+          queryKey: ["task-token-bindings"],
+          queryFn: async () => ({ data: [] }),
+        }),
+      },
+      bindToken: {
+        mutationOptions: (config: object) => ({
+          ...config,
+          mutationFn: async () => ({}),
+        }),
+      },
+      unbindToken: {
+        mutationOptions: (config: object) => ({
+          ...config,
+          mutationFn: async () => undefined,
+        }),
+      },
+    },
+  },
+}))
+
+vi.mock("@/features/users/provider/user-hook", () => ({
+  useWorkspaceMembers: () => ({ data: [] }),
+}))
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) =>
@@ -137,9 +168,14 @@ describe("ManageWorkspaceTokens", () => {
 
   async function render(tokens: WorkspaceApiTokenDto[]) {
     const { ManageWorkspaceTokens } = await import("../manage-workspace-tokens")
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
     act(() => {
       root.render(
-        <ManageWorkspaceTokens tokens={tokens} workspaceId={WORKSPACE_ID} />,
+        <QueryClientProvider client={queryClient}>
+          <ManageWorkspaceTokens tokens={tokens} workspaceId={WORKSPACE_ID} />
+        </QueryClientProvider>,
       )
     })
   }

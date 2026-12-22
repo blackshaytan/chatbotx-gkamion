@@ -9396,7 +9396,8 @@
       "noChat": "Zonder gesprek",
       "reschedules": "Verplaatsingen",
       "comments": "Opmerkingen",
-      "back": "Terug naar taken"
+      "back": "Terug naar taken",
+      "control": "Control"
     },
     "workflow": {
       "reschedule": "Verplaatsen",
@@ -9562,6 +9563,87 @@
         "approved": "Approve",
         "declined": "Decline",
         "clarify": "Ask for clarification"
+      }
+    },
+    "control": {
+      "title": "Control",
+      "metrics": {
+        "review": "In review",
+        "decision": "Decision needed",
+        "executorOverdue": "Overdue",
+        "controlled": "On control",
+        "responseOverdue": "Response overdue",
+        "open": "Open",
+        "inProgress": "In progress",
+        "withoutDue": "No due date",
+        "waiting": "Waiting",
+        "doneToday": "Done today",
+        "lastAction": "Last action",
+        "repeatedMoves": "Repeated reschedules",
+        "returned": "Returned",
+        "unclaimed": "Unclaimed by team"
+      },
+      "performance": "People and teams",
+      "employee": "Person or team",
+      "activity": "Activity feed",
+      "items": "Matching tasks",
+      "empty": "No records",
+      "lostAccess": "Control access is gone. Your tasks are open.",
+      "intervene": "Intervene",
+      "from": "Previous",
+      "to": "New",
+      "unassigned": "Unassigned",
+      "comment": "Comment",
+      "grant": "Manage tasks",
+      "grantHint": "This member can supervise tasks and answer requests. Contact and chat access stay the same.",
+      "revokeHint": "After revoke, this supervisor's pending requests move to the owner.",
+      "grantSave": "Save supervision right",
+      "days": {
+        "sun": "Sun",
+        "mon": "Mon",
+        "tue": "Tue",
+        "wed": "Wed",
+        "thu": "Thu",
+        "fri": "Fri",
+        "sat": "Sat"
+      },
+      "schedule": {
+        "title": "Schedules and response norm",
+        "timezone": "Timezone: {timezone}",
+        "manager": "Managers",
+        "supervisor": "Supervisors",
+        "warningMinutes": "Warning, working minutes",
+        "responseMinutes": "Response time, working minutes",
+        "off": "Day off",
+        "start": "Start",
+        "end": "End",
+        "save": "Save schedule",
+        "preview": "Expected supervisor reply",
+        "previewHint": "Examples from the supervisor working calendar.",
+        "previewError": "The current schedule cannot compute a reply date.",
+        "previewMon1400": "Monday 14:00",
+        "previewFri1730": "Friday 17:30",
+        "previewFri1830": "Friday 18:30",
+        "previewSat1200": "Saturday 12:00"
+      },
+      "actions": {
+        "assign": "Reassign",
+        "priority": "Change priority",
+        "reschedule": "Change due date",
+        "explain": "Ask for an explanation",
+        "control": "Change review requirement",
+        "enableControl": "Require review before completion",
+        "disableControl": "Stop requiring review",
+        "reopen": "Reopen"
+      },
+      "token": {
+        "bind": "Bind to member",
+        "bindHint": "Only a named non-default token whose only scope is tasks can represent a member.",
+        "unbind": "Unbind and disable token",
+        "unbindHint": "Unbinding disables this token. It stops working and does not fall back to another member.",
+        "member": "Member",
+        "unbound": "Not bound",
+        "save": "Bind"
       }
     }
   }

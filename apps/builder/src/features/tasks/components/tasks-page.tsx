@@ -21,11 +21,13 @@ import { useQuery } from "@tanstack/react-query"
 import { XIcon } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { useTranslations } from "next-intl"
-import { useEffect, useState } from "react"
+import { type ReactNode, useEffect, useState } from "react"
+import { toast } from "sonner"
 import { useDebounce } from "use-debounce"
 import { useContactAssigneeOptions } from "@/features/users/provider/user-hook"
 import { authClient } from "@/lib/auth/auth-client"
 import { orpc } from "@/lib/orpc/query"
+import { useTaskControlAccess } from "../hooks/use-task-control"
 import {
   taskStatusFilters,
   useTaskSearchParams,
@@ -42,6 +44,7 @@ import {
 } from "../lib/task-navigation"
 import { type TaskTab, taskTabs } from "../schema/public"
 import { CreateTaskDialog } from "./create-task-dialog"
+import { TaskControlPage } from "./task-control-page"
 import { TaskQueue } from "./task-queue"
 import { TaskSheet } from "./task-sheet"
 import { TasksTable } from "./tasks-table"
@@ -132,6 +135,8 @@ export const TasksPage = ({ workspaceId }: TasksPageProps) => {
     setSearchParams,
   ] = useTaskSearchParams()
   const list = view === "list"
+  const control = view === "control"
+  const access = useTaskControlAccess(workspaceId)
   const [search] = useDebounce(q?.trim() || undefined, 250)
   const [position, setPosition] = useState<TaskPosition>()
   const assignees = useContactAssigneeOptions({
@@ -162,7 +167,7 @@ export const TasksPage = ({ workspaceId }: TasksPageProps) => {
       window.location.href,
     )
     const restore = () => {
-      const element = ["staff-task", "staff-task-row"]
+      const element = ["staff-task", "staff-task-row", "staff-task-control"]
         .map((prefix) => document.getElementById(`${prefix}-${saved.taskId}`))
         .find((node) => node?.getClientRects().length)
       if (!element) {
@@ -350,18 +355,89 @@ export const TasksPage = ({ workspaceId }: TasksPageProps) => {
     })
   }
   const handleView = async (value: unknown) => {
-    if (value !== "queue" && value !== "list") {
+    if (value !== "queue" && value !== "list" && value !== "control") {
+      return
+    }
+    if (value === "control" && !access.canManage) {
       return
     }
     setPosition(undefined)
     await setSearchParams({ view: value, page: 1 })
   }
+
+  useEffect(() => {
+    if (!control) {
+      return
+    }
+    if (access.summary.isPending) {
+      return
+    }
+    if (access.canManage || !access.lostAccess) {
+      return
+    }
+    toast.error(t("control.lostAccess"))
+    setSearchParams({
+      view: "queue",
+      tab: "mine",
+      page: 1,
+      metric: null,
+      repeatedMoves: null,
+      returned: null,
+      unclaimed: null,
+      responseOverdue: null,
+      withoutDue: null,
+      assigneeUserId: null,
+      assigneeTeamId: null,
+    }).catch(() => undefined)
+  }, [
+    access.canManage,
+    access.lostAccess,
+    access.summary.isPending,
+    control,
+    setSearchParams,
+    t,
+  ])
   const targetFilter = (conversationId || contactId) && (
     <Button onClick={handleClearTarget} size="sm" variant="outline">
       {conversationId ? t("fields.conversation") : t("fields.contact")}
       <XIcon aria-hidden="true" />
     </Button>
   )
+
+  let body: ReactNode
+  if (control && access.canManage) {
+    body = (
+      <TaskControlPage isOwner={access.isOwner} workspaceId={workspaceId} />
+    )
+  } else if (control && access.summary.isError && !access.lostAccess) {
+    body = (
+      <div className="space-y-2" role="alert">
+        <p>{commonT("messages.unknownError")}</p>
+        <Button onClick={() => access.summary.refetch()}>
+          {commonT("actions.retry")}
+        </Button>
+      </div>
+    )
+  } else if (control) {
+    body = (
+      <p className="text-muted-foreground text-sm">
+        {commonT("actions.loading")}
+      </p>
+    )
+  } else if (list) {
+    body = null
+  } else {
+    body = (
+      <TaskQueue
+        filter={filter}
+        key={filterKey}
+        onAll={(group) => setSearchParams(bucketList(tab, group))}
+        onDetails={handleDetails}
+        onOpen={handleOpen}
+        position={position}
+      />
+    )
+  }
 
   return (
     <div className="space-y-4">
@@ -371,23 +447,29 @@ export const TasksPage = ({ workspaceId }: TasksPageProps) => {
           <TabsList className="px-4 [&>div]:gap-4 [&_button]:py-2">
             <TabsTrigger value="queue">{t("views.queue")}</TabsTrigger>
             <TabsTrigger value="list">{t("views.list")}</TabsTrigger>
+            {access.canManage ? (
+              <TabsTrigger value="control">{t("views.control")}</TabsTrigger>
+            ) : null}
           </TabsList>
         </Tabs>
         <CreateTaskDialog workspaceId={workspaceId} />
       </div>
 
-      <Tabs onValueChange={handleTabChange} value={tab}>
-        <TabsList className="max-w-full px-4 [&>div]:flex-wrap [&>div]:gap-x-4 [&>div]:gap-y-0 [&_button]:py-2">
-          {taskTabs.options.map((taskTab) => (
-            <TabsTrigger key={taskTab} value={taskTab}>
-              {t(tabLabelKeyByTab[taskTab])}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+      {control ? null : (
+        <Tabs onValueChange={handleTabChange} value={tab}>
+          <TabsList className="max-w-full px-4 [&>div]:flex-wrap [&>div]:gap-x-4 [&>div]:gap-y-0 [&_button]:py-2">
+            {taskTabs.options.map((taskTab) => (
+              <TabsTrigger key={taskTab} value={taskTab}>
+                {t(tabLabelKeyByTab[taskTab])}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+      )}
 
-      {targetFilter}
-      {list ? (
+      {control ? null : targetFilter}
+      {body}
+      {list && !control ? (
         <>
           <div className="flex flex-wrap items-center gap-2">
             <Input
@@ -560,16 +642,7 @@ export const TasksPage = ({ workspaceId }: TasksPageProps) => {
             />
           )}
         </>
-      ) : (
-        <TaskQueue
-          filter={filter}
-          key={filterKey}
-          onAll={(group) => setSearchParams(bucketList(tab, group))}
-          onDetails={handleDetails}
-          onOpen={handleOpen}
-          position={position}
-        />
-      )}
+      ) : null}
       <TaskSheet workspaceId={workspaceId} />
     </div>
   )

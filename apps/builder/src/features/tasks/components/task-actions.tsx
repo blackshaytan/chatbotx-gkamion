@@ -12,6 +12,7 @@ import { extractApiErrorMessage } from "../lib/extract-api-error-message"
 import { visibleCompletionModes } from "../lib/request-actions"
 import type { SessionTask } from "../lib/task-actions"
 import { TaskCompleteDialog } from "./task-complete-dialog"
+import { TaskInterventionDialog } from "./task-intervention-dialog"
 import { TaskRequestPanel } from "./task-request-panel"
 import { TaskRescheduleDialog } from "./task-reschedule-dialog"
 import { TaskStatusSelect } from "./task-status-select"
@@ -22,7 +23,10 @@ type Props = {
   compact?: boolean
   showStatus?: boolean
 }
-type DialogState = { kind: "complete" } | { kind: "reschedule"; reason: string }
+type DialogState =
+  | { kind: "complete" }
+  | { kind: "reschedule"; reason: string }
+  | { kind: "intervene" }
 
 export const TaskActions = ({
   task,
@@ -93,6 +97,19 @@ export const TaskActions = ({
             {!compact && t("workflow.reschedule")}
           </Button>
         )}
+        {task.allowedActions?.intervene && (
+          <Button
+            aria-label={t("control.intervene")}
+            onClick={() => setDialog({ kind: "intervene" })}
+            size="sm"
+            title={t("control.intervene")}
+            type="button"
+            variant="outline"
+          >
+            <ShieldAlertIcon aria-hidden="true" />
+            {!compact && t("control.intervene")}
+          </Button>
+        )}
         {modes.length > 0 && (
           <Button
             aria-label={completeLabel}
@@ -116,6 +133,13 @@ export const TaskActions = ({
         {dialog?.kind === "reschedule" && (
           <TaskRescheduleDialog
             initialReason={dialog.reason}
+            onClose={handleClose}
+            task={task}
+            workspaceId={workspaceId}
+          />
+        )}
+        {dialog?.kind === "intervene" && (
+          <TaskInterventionDialog
             onClose={handleClose}
             task={task}
             workspaceId={workspaceId}
