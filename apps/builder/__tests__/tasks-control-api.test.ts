@@ -73,6 +73,8 @@ vi.mock("@chatbotx.io/business", () => ({
     uploadAttachment: vi.fn(),
   },
   resolveTenantSettings: vi.fn(async () => ({ appUrl: "https://app.test" })),
+  onNotificationsCreated: vi.fn(),
+  sendToWorkspaceMember: vi.fn(),
   taskControlService: {
     resolveApiAccess,
     listReviewers: vi.fn(async () => [{ userId: "1", name: "Owner" }]),

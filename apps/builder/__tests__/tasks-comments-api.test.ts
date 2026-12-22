@@ -84,6 +84,10 @@ vi.mock("@chatbotx.io/business", () => ({
   taskService,
   onNotificationsCreated: vi.fn(),
   sendToWorkspaceMember: vi.fn(),
+  taskControlService: {
+    resolveApiAccess: vi.fn(async () => ({ personal: false })),
+  },
+  taskForbiddenException: () => new Error("forbidden"),
 }))
 
 await import("@/features/tasks/api/public")
@@ -102,11 +106,17 @@ const procedureFor = (method: string, path: string) => {
 const call = (method: string, path: string, input: object) =>
   (
     procedureFor(method, path).handler as unknown as (args: {
-      context: { workspace: { id: string }; apiToken: { name: string } }
+      context: {
+        workspace: { id: string }
+        apiToken: { id: string; name: string }
+      }
       input: object
     }) => Promise<unknown>
   )({
-    context: { workspace: { id: "ws-1" }, apiToken: { name: "Hermes" } },
+    context: {
+      workspace: { id: "ws-1" },
+      apiToken: { id: "token-1", name: "Hermes" },
+    },
     input,
   })
 
@@ -141,7 +151,7 @@ describe("task comment public API", () => {
       id: "t-1",
       text: "Hi",
       attachments: [{ key: "private/space/ws-1/tasks/t-1/k1", name: "a.pdf" }],
-      actor: { kind: "api", label: "Hermes" },
+      actor: { kind: "api", label: "Hermes", tokenId: "token-1" },
     })
     expect(publishTaskCommentsAndTaskChanged).toHaveBeenCalledWith(
       "ws-1",
@@ -164,7 +174,7 @@ describe("task comment public API", () => {
       id: "t-1",
       commentId: "c-1",
       text: "Edited",
-      actor: { kind: "api", label: "Hermes" },
+      actor: { kind: "api", label: "Hermes", tokenId: "token-1" },
     })
     expect(publishTaskCommentsAndTaskChanged).toHaveBeenCalledWith(
       "ws-1",
@@ -182,7 +192,7 @@ describe("task comment public API", () => {
       workspaceId: "ws-1",
       id: "t-1",
       commentId: "c-1",
-      actor: { kind: "api", label: "Hermes" },
+      actor: { kind: "api", label: "Hermes", tokenId: "token-1" },
     })
     expect(publishTaskCommentsAndTaskChanged).toHaveBeenCalledWith(
       "ws-1",
