@@ -86,12 +86,16 @@ export const TaskRequestDialog = ({
     declined: "request.replies.declined",
     clarify: "request.replies.clarify",
   } as const
-  const titleKey =
-    mode.kind === "decision"
-      ? "request.submitDecision"
-      : mode.kind === "supplement"
-        ? "request.supplement"
-        : titleKeyByReply[reply ?? "accepted"]
+  let titleKey:
+    | "request.submitDecision"
+    | "request.supplement"
+    | (typeof titleKeyByReply)[RequestReply] =
+    titleKeyByReply[reply ?? "accepted"]
+  if (mode.kind === "decision") {
+    titleKey = "request.submitDecision"
+  } else if (mode.kind === "supplement") {
+    titleKey = "request.supplement"
+  }
 
   const onConflict = async () => {
     toast.error(t("request.conflict"))

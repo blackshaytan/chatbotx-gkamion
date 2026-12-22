@@ -10,6 +10,7 @@ import type { SessionTask } from "../lib/task-actions"
 import type { QueuePages, TaskPosition } from "../lib/task-navigation"
 import { bucketColor, bucketLabel } from "./task-due-label"
 import { TaskQueueColumn } from "./task-queue-column"
+import { TaskWaitingList } from "./task-waiting-list"
 
 type Props = {
   filter: QueueFilter

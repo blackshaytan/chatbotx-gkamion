@@ -53,6 +53,7 @@ import {
 } from "../schema/public"
 import {
   sessionTaskActions,
+  sessionTaskActionsForMany,
   tasksControlAuthenticatedAPI,
 } from "./control-private"
 

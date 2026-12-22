@@ -55,7 +55,7 @@ export const isTaskConflict = (error: unknown) => {
 }
 
 export const requestClockTimes = (
-  tasks: Array<Pick<SessionTask, "dueAt" | "respondBy" | "request">>,
+  tasks: Pick<SessionTask, "dueAt" | "respondBy" | "request">[],
 ): Date[] =>
   tasks.flatMap((task) =>
     [task.dueAt, task.respondBy, task.request?.warningAt].filter(

@@ -28,6 +28,31 @@ const kindLabelKey = {
   decision: "request.decision",
 } as const
 
+const respondByClass = (overdue: boolean, warning: boolean) => {
+  if (overdue) {
+    return "font-medium text-destructive"
+  }
+  if (warning) {
+    return "font-medium text-amber-700 dark:text-amber-400"
+  }
+  return "text-muted-foreground"
+}
+
+const respondBySuffix = (
+  overdue: boolean,
+  warning: boolean,
+  overdueLabel: string,
+  warningLabel: string,
+) => {
+  if (overdue) {
+    return ` · ${overdueLabel}`
+  }
+  if (warning) {
+    return ` · ${warningLabel}`
+  }
+  return null
+}
+
 const replyLabelKey = {
   accepted: "request.replies.accepted",
   rework: "request.replies.rework",
@@ -112,25 +137,18 @@ export const TaskRequestPanel = ({
             </p>
           )}
           {request.respondBy && (
-            <p
-              className={
-                overdue
-                  ? "font-medium text-destructive"
-                  : warning
-                    ? "font-medium text-amber-700 dark:text-amber-400"
-                    : "text-muted-foreground"
-              }
-            >
+            <p className={respondByClass(Boolean(overdue), Boolean(warning))}>
               {t("request.respondBy")}:{" "}
               {formatter.dateTime(request.respondBy, {
                 dateStyle: "medium",
                 timeStyle: "short",
               })}
-              {overdue
-                ? ` · ${t("request.overdue")}`
-                : warning
-                  ? ` · ${t("request.warning")}`
-                  : null}
+              {respondBySuffix(
+                Boolean(overdue),
+                Boolean(warning),
+                t("request.overdue"),
+                t("request.warning"),
+              )}
             </p>
           )}
           {task.risk && <p className="text-destructive">{t("request.risk")}</p>}

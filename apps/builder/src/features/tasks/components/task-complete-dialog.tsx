@@ -91,11 +91,12 @@ export const TaskCompleteDialog = ({
   )
   const pending = complete.isPending || correct.isPending || review.isPending
   const error = complete.error ?? correct.error ?? review.error
-  const action = correction
-    ? t("workflow.correct")
-    : modes.includes("complete")
-      ? t("actions.complete")
-      : t("request.submitReview")
+  let action = t("request.submitReview")
+  if (correction) {
+    action = t("workflow.correct")
+  } else if (modes.includes("complete")) {
+    action = t("actions.complete")
+  }
 
   const handleComplete = () => {
     if (pending || !text) {
@@ -179,22 +180,19 @@ export const TaskCompleteDialog = ({
                   )}
                 </div>
               )}
-              {modes.includes("review") && (
-                <>
-                  {reviewerOptions.length === 0 && !reviewers.isPending ? (
-                    <p className="text-muted-foreground text-sm" role="status">
-                      {t("request.noReviewer")}
-                    </p>
-                  ) : (
-                    <SelectField
-                      label={t("request.reviewer")}
-                      name="reviewerUserId"
-                      options={reviewerOptions}
-                      required={!modes.includes("complete")}
-                    />
-                  )}
-                </>
-              )}
+              {modes.includes("review") &&
+                (reviewerOptions.length === 0 && !reviewers.isPending ? (
+                  <p className="text-muted-foreground text-sm" role="status">
+                    {t("request.noReviewer")}
+                  </p>
+                ) : (
+                  <SelectField
+                    label={t("request.reviewer")}
+                    name="reviewerUserId"
+                    options={reviewerOptions}
+                    required={!modes.includes("complete")}
+                  />
+                ))}
               {onReschedule && (
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <span className="text-muted-foreground">
