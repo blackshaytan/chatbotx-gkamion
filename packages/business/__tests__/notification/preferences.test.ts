@@ -28,15 +28,18 @@ describe("task notification preferences", () => {
     ).toBe(false)
   })
 
-  test("readTaskNotificationPreferences returns all seven types", () => {
+  test("readTaskNotificationPreferences returns all fourteen types", () => {
     const prefs = readTaskNotificationPreferences({
       notifyAdmin: true,
       newMessageToHuman: true,
       newOrder: true,
       taskCommented: false,
     })
-    expect(Object.keys(prefs)).toHaveLength(7)
+    expect(Object.keys(prefs)).toHaveLength(14)
     expect(prefs.taskCommented).toBe(false)
     expect(prefs.taskMentioned).toBe(true)
+    expect(prefs.taskRequestAssigned).toBe(true)
+    expect(prefs.taskRequestOverdue).toBe(true)
+    expect(prefs.taskIntervention).toBe(true)
   })
 })
