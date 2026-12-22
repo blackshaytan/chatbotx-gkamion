@@ -5,6 +5,7 @@ import type {
 } from "@chatbotx.io/database/partials"
 import {
   taskControlRepository as control,
+  type InternalMessageInsert,
   internalThreadRepository,
   taskRequestRepository as requests,
   type TaskWithRelations,
@@ -108,7 +109,6 @@ const submit = async (ctx: Context, input: Submit): Promise<Change> => {
     action: kind,
     text,
     recipient: reviewerUserId,
-    patch: { status: "in_progress" },
   }
 }
 
@@ -233,7 +233,7 @@ const persist = async (
   const { request, action, recipient, text, patch } = change
   const { workspaceId, userId, tokenId } = principal
   const eventKey = `${request.id}:${request.revision}:${action}`
-  const dueEvents = []
+  const dueEvents: InternalMessageInsert[] = []
   if (patch) {
     const prepared = prepareTaskPatch(
       task,

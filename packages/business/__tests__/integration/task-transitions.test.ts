@@ -670,14 +670,16 @@ describe.skipIf(!canRunTaskTransitionDbTests())(
         .set({ assigneeUserId: member1Id, assigneeTeamId: null })
         .where(eq(taskModel.id, taskId))
 
-      const { request: initialReq } = await taskRequestService.submit({
-        principal: principal(member1Id),
-        id: taskId,
-        kind: "decision",
-        text: "Need budget decision",
-        reviewerUserId: ownerId,
-      })
+      const { request: initialReq, task: submittedTask } =
+        await taskRequestService.submit({
+          principal: principal(member1Id),
+          id: taskId,
+          kind: "decision",
+          text: "Need budget decision",
+          reviewerUserId: ownerId,
+        })
 
+      expect(submittedTask.status).toBe("todo")
       const { request: clarifiedReq } = await taskRequestService.reply({
         id: taskId,
         requestId: initialReq.id,
@@ -885,6 +887,42 @@ describe.skipIf(!canRunTaskTransitionDbTests())(
         expect(reworkTask.dueAt).toEqual(futureDue)
         expect(reworkTask.rescheduleCount).toBe(1)
         expect(reworkTask.initialDueAt).toEqual(originalDue)
+
+        const { request: second } = await taskRequestService.submit({
+          principal: principal(member1Id),
+          id: taskId,
+          kind: "review",
+          text: "Updated result",
+          reviewerUserId: ownerId,
+        })
+        const version = {
+          id: taskId,
+          requestId: second.id,
+          revision: second.revision,
+        }
+        const race = await Promise.allSettled([
+          taskRequestService.claim({
+            ...version,
+            principal: principal(member2Id),
+          }),
+          taskRequestService.reply({
+            ...version,
+            principal: principal(ownerId),
+            reply: "accepted",
+          }),
+        ])
+        expect(race.filter((r) => r.status === "fulfilled")).toHaveLength(1)
+        expect(race.find((r) => r.status === "rejected")).toMatchObject({
+          reason: { httpStatusCode: 409 },
+        })
+        const [winner] = await db
+          .select()
+          .from(taskRequestModel)
+          .where(eq(taskRequestModel.id, second.id))
+        expect(winner.revision).toBe(second.revision + 1)
+        expect(winner.reviewerUserId).toBe(
+          winner.phase === "resolved" ? ownerId : member2Id,
+        )
       } finally {
         await db
           .delete(taskControlGrantModel)
