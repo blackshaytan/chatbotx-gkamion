@@ -9427,7 +9427,15 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "control": {
+        "title": "Giám sát",
+        "enabled": "Bắt buộc kiểm tra",
+        "disabled": "Không bắt buộc kiểm tra",
+        "explain": "Đã yêu cầu giải thích",
+        "reopen": "Đã mở lại nhiệm vụ"
+      },
       "requests": {
+        "redirect": "Đã chuyển yêu cầu cho chủ sở hữu",
         "title": "Yêu cầu",
         "review": "Đã gửi để kiểm tra",
         "decision": "Đã yêu cầu quyết định",

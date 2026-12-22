@@ -9427,7 +9427,15 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "control": {
+        "title": "Supervisão",
+        "enabled": "Revisão obrigatória",
+        "disabled": "Revisão opcional",
+        "explain": "Explicação solicitada",
+        "reopen": "Tarefa reaberta"
+      },
       "requests": {
+        "redirect": "Pedido transferido para o proprietário",
         "title": "Pedido",
         "review": "Enviado para revisão",
         "decision": "Decisão solicitada",

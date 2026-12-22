@@ -9427,7 +9427,15 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "control": {
+        "title": "Denetim",
+        "enabled": "İnceleme zorunlu",
+        "disabled": "İnceleme isteğe bağlı",
+        "explain": "Açıklama istendi",
+        "reopen": "Görev yeniden açıldı"
+      },
       "requests": {
+        "redirect": "Talep sahibine aktarıldı",
         "title": "Talep",
         "review": "İncelemeye gönderildi",
         "decision": "Karar istendi",

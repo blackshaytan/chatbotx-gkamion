@@ -21,6 +21,7 @@ import {
 import { createId } from "@chatbotx.io/utils"
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest"
 import { publishToWorkspaceParty } from "../../src/platform/realtime-broadcast"
+import { taskControlService } from "../../src/task/control-service"
 import { taskRequestService } from "../../src/task/request-service"
 import { taskService } from "../../src/task/service"
 
@@ -933,6 +934,258 @@ describe.skipIf(!canRunTaskTransitionDbTests())(
             ),
           )
       }
+    })
+
+    test("only the owner can grant control and revocation serializes with a concurrent reply", async () => {
+      const grant = {
+        principal: principal(ownerId),
+        userId: member2Id,
+        enabled: true,
+      }
+      for (const actor of [principal(member1Id), principal(ownerId, true)]) {
+        await expect(
+          taskControlService.setGrant({ ...grant, principal: actor }),
+        ).rejects.toMatchObject({ httpStatusCode: 403 })
+      }
+      await taskControlService.setGrant(grant)
+      const { taskId } = await createTaskFixture()
+      await db
+        .update(taskModel)
+        .set({ assigneeUserId: member1Id, assigneeTeamId: null })
+        .where(eq(taskModel.id, taskId))
+      const { request } = await taskRequestService.submit({
+        principal: principal(member1Id),
+        id: taskId,
+        kind: "review",
+        text: "Completed",
+        reviewerUserId: member2Id,
+      })
+      const [revocation, reply] = await Promise.allSettled([
+        taskControlService.setGrant({ ...grant, enabled: false }),
+        taskRequestService.reply({
+          principal: principal(member2Id),
+          id: taskId,
+          requestId: request.id,
+          revision: request.revision,
+          reply: "accepted",
+        }),
+      ])
+      expect(revocation.status).toBe("fulfilled")
+      const [after] = await db
+        .select()
+        .from(taskRequestModel)
+        .where(eq(taskRequestModel.id, request.id))
+      expect(after.revision).toBe(request.revision + 1)
+      if (reply.status === "fulfilled") {
+        expect(after.outcome).toBe("accepted")
+      } else {
+        expect([403, 409]).toContain(reply.reason.httpStatusCode)
+        expect(after.reviewerUserId).toBe(ownerId)
+        expect(after.respondBy).toEqual(request.respondBy)
+      }
+    })
+
+    test("owner grants and revokes task control for member2Id, reassigning clarification request to owner with preserved elapsedMs and bumped revision", async () => {
+      await taskControlService.setGrant({
+        principal: principal(ownerId),
+        userId: member2Id,
+        enabled: true,
+      })
+
+      const { taskId } = await createTaskFixture()
+      await db
+        .update(taskModel)
+        .set({ assigneeUserId: member1Id, assigneeTeamId: null })
+        .where(eq(taskModel.id, taskId))
+
+      const { request: req1 } = await taskRequestService.submit({
+        principal: principal(member1Id),
+        id: taskId,
+        kind: "decision",
+        text: "Clarification request across grant revoke",
+        reviewerUserId: member2Id,
+      })
+
+      const { request: clarified } = await taskRequestService.reply({
+        id: taskId,
+        requestId: req1.id,
+        revision: req1.revision,
+        principal: principal(member2Id),
+        reply: "clarify",
+        text: "Please clarify details",
+      })
+      expect(clarified.phase).toBe("clarification")
+
+      await taskControlService.setGrant({
+        principal: principal(ownerId),
+        userId: member2Id,
+        enabled: false,
+      })
+
+      const [reassigned] = await db
+        .select()
+        .from(taskRequestModel)
+        .where(eq(taskRequestModel.id, req1.id))
+      expect(reassigned.reviewerUserId).toBe(ownerId)
+      expect(reassigned.elapsedMs).toBe(clarified.elapsedMs)
+      expect(reassigned.revision).toBe(clarified.revision + 1)
+      expect(reassigned.phase).toBe("clarification")
+
+      await expect(
+        taskRequestService.claim({
+          id: taskId,
+          requestId: reassigned.id,
+          revision: reassigned.revision,
+          principal: principal(member2Id),
+        }),
+      ).rejects.toThrow()
+    })
+
+    test("owner interventions assign, control, priority, reschedule and explain do not open request; assignee cannot toggle control or complete; owner can disable control", async () => {
+      const { taskId } = await createTaskFixture()
+      await db
+        .update(taskModel)
+        .set({ assigneeUserId: member1Id, assigneeTeamId: null })
+        .where(eq(taskModel.id, taskId))
+
+      const assigned = await taskControlService.intervene({
+        principal: principal(ownerId),
+        id: taskId,
+        action: "assign",
+        assigneeUserId: member2Id,
+      })
+      expect(assigned.assigneeUserId).toBe(member2Id)
+
+      const controlled = await taskControlService.intervene({
+        principal: principal(ownerId),
+        id: taskId,
+        action: "control",
+        enabled: true,
+      })
+      expect(controlled.requiresReview).toBe(true)
+
+      const prioritized = await taskControlService.intervene({
+        principal: principal(ownerId),
+        id: taskId,
+        action: "priority",
+        priority: "urgent",
+      })
+      expect(prioritized.priority).toBe("urgent")
+
+      const newDue = new Date(Date.now() + 48 * 60 * 60_000)
+      const rescheduled = await taskControlService.intervene({
+        principal: principal(ownerId),
+        id: taskId,
+        action: "reschedule",
+        dueAt: newDue,
+        reason: "Priority alignment",
+      })
+      expect(rescheduled.dueAt).toEqual(newDue)
+
+      const explained = await taskControlService.intervene({
+        principal: principal(ownerId),
+        id: taskId,
+        action: "explain",
+        text: "Supervisor note without approval flow",
+      })
+      expect(explained.id).toBe(taskId)
+
+      const requests = await db
+        .select()
+        .from(taskRequestModel)
+        .where(eq(taskRequestModel.taskId, taskId))
+      expect(requests).toHaveLength(0)
+
+      await expect(
+        taskControlService.intervene({
+          principal: principal(member2Id),
+          id: taskId,
+          action: "control",
+          enabled: false,
+        }),
+      ).rejects.toThrow()
+
+      await expect(
+        taskService.complete({
+          workspaceId,
+          id: taskId,
+          actor: { kind: "user", userId: member2Id, isOwner: false },
+          result: "Assignee cannot complete controlled task",
+        }),
+      ).rejects.toThrow()
+
+      const uncontrolled = await taskControlService.intervene({
+        principal: principal(ownerId),
+        id: taskId,
+        action: "control",
+        enabled: false,
+      })
+      expect(uncontrolled.requiresReview).toBe(false)
+    })
+
+    test("reopen from done requires reason and future dueAt, and clears completedAt", async () => {
+      const { taskId } = await createTaskFixture()
+      await db
+        .update(taskModel)
+        .set({ assigneeUserId: member1Id, assigneeTeamId: null })
+        .where(eq(taskModel.id, taskId))
+
+      await taskService.complete({
+        workspaceId,
+        id: taskId,
+        actor: { kind: "user", userId: member1Id, isOwner: false },
+        result: "Initial completion",
+      })
+
+      const [completedTask] = await db
+        .select()
+        .from(taskModel)
+        .where(eq(taskModel.id, taskId))
+      expect(completedTask?.status).toBe("done")
+      expect(completedTask?.completedAt).toBeInstanceOf(Date)
+
+      const futureDue = new Date(Date.now() + 24 * 60 * 60_000)
+      const pastDue = new Date(Date.now() - 24 * 60 * 60_000)
+
+      await expect(
+        taskControlService.intervene({
+          principal: principal(ownerId),
+          id: taskId,
+          action: "reopen",
+          dueAt: futureDue,
+          text: "",
+        }),
+      ).rejects.toThrow()
+
+      await expect(
+        taskControlService.intervene({
+          principal: principal(ownerId),
+          id: taskId,
+          action: "reopen",
+          dueAt: pastDue,
+          text: "Reopen reason",
+        }),
+      ).rejects.toThrow()
+
+      const reopened = await taskControlService.intervene({
+        principal: principal(ownerId),
+        id: taskId,
+        action: "reopen",
+        dueAt: futureDue,
+        text: "Requires audit and rework",
+      })
+
+      expect(reopened.status).toBe("in_progress")
+      expect(reopened.completedAt).toBeNull()
+      expect(reopened.dueAt).toEqual(futureDue)
+
+      const [dbReopened] = await db
+        .select()
+        .from(taskModel)
+        .where(eq(taskModel.id, taskId))
+      expect(dbReopened?.status).toBe("in_progress")
+      expect(dbReopened?.completedAt).toBeNull()
+      expect(dbReopened?.dueAt).toEqual(futureDue)
     })
   },
 )

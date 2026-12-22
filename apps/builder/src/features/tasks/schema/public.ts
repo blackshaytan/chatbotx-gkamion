@@ -3,6 +3,7 @@ import {
   isValidTaskBucketFilter,
   TASK_LIMITS,
   taskBuckets,
+  taskControlActions,
   taskCreatedBySources,
   taskDueFilters,
   taskPriorities,
@@ -289,6 +290,7 @@ const taskSystemEventResource = z.object({
   requestId: zodBigintAsString().optional(),
   revision: z.number().int().positive().optional(),
   requestAction: taskRequestActions.optional(),
+  controlAction: taskControlActions.optional(),
   from: z.string().nullable(),
   to: z
     .string()

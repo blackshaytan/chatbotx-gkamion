@@ -9427,7 +9427,15 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "control": {
+        "title": "Suivi",
+        "enabled": "Vérification obligatoire",
+        "disabled": "Vérification facultative",
+        "explain": "Explication demandée",
+        "reopen": "Tâche rouverte"
+      },
       "requests": {
+        "redirect": "Demande transférée au propriétaire",
         "title": "Demande",
         "review": "Envoyé pour vérification",
         "decision": "Décision demandée",

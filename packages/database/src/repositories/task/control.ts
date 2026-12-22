@@ -1,5 +1,6 @@
 import { and, type DatabaseClient, eq } from "../../client"
 import {
+  auditLogModel,
   taskTokenDelegationModel as delegation,
   taskControlGrantModel as grant,
   workspaceMemberModel as member,
@@ -9,13 +10,35 @@ import {
 } from "../../schema"
 
 export const taskControlRepository = {
-  async lockWorkspace(tx: DatabaseClient, workspaceId: string) {
+  async lockWorkspace(
+    tx: DatabaseClient,
+    workspaceId: string,
+    exclusive = false,
+  ) {
     const [row] = await tx
       .select({ ownerId: workspace.ownerId, timezone: workspace.timezone })
       .from(workspace)
       .where(eq(workspace.id, workspaceId))
-      .for("share")
+      .for(exclusive ? "no key update" : "share")
     return row
+  },
+  async grant(tx: DatabaseClient, values: typeof grant.$inferInsert) {
+    const [created] = await tx
+      .insert(grant)
+      .values(values)
+      .onConflictDoNothing()
+      .returning({ id: grant.id })
+    return created
+  },
+  async revoke(tx: DatabaseClient, workspaceId: string, userId: string) {
+    const [removed] = await tx
+      .delete(grant)
+      .where(and(eq(grant.workspaceId, workspaceId), eq(grant.userId, userId)))
+      .returning({ id: grant.id })
+    return removed
+  },
+  async audit(tx: DatabaseClient, values: typeof auditLogModel.$inferInsert) {
+    await tx.insert(auditLogModel).values(values)
   },
   async lockMember(tx: DatabaseClient, workspaceId: string, userId: string) {
     const [row] = await tx

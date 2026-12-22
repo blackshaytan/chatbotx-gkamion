@@ -9427,7 +9427,15 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "control": {
+        "title": "פיקוח",
+        "enabled": "נדרשת בדיקה",
+        "disabled": "הבדיקה אינה חובה",
+        "explain": "התבקש הסבר",
+        "reopen": "המשימה נפתחה מחדש"
+      },
       "requests": {
+        "redirect": "הבקשה הועברה לבעלים",
         "title": "בקשה",
         "review": "נשלח לבדיקה",
         "decision": "התבקשה החלטה",

@@ -9427,7 +9427,15 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "control": {
+        "title": "Tilsyn",
+        "enabled": "Gennemgang påkrævet",
+        "disabled": "Gennemgang valgfri",
+        "explain": "Forklaring ønskes",
+        "reopen": "Opgave genåbnet"
+      },
       "requests": {
+        "redirect": "Anmodning overført til ejeren",
         "title": "Anmodning",
         "review": "Sendt til gennemgang",
         "decision": "Beslutning ønskes",

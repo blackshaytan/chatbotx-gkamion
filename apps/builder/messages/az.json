@@ -9427,7 +9427,15 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "control": {
+        "title": "Nəzarət",
+        "enabled": "Yoxlama məcburidir",
+        "disabled": "Yoxlama məcburi deyil",
+        "explain": "İzah istənildi",
+        "reopen": "Tapşırıq yenidən açıldı"
+      },
       "requests": {
+        "redirect": "Sorğu sahibinə ötürüldü",
         "title": "Sorğu",
         "review": "Yoxlamaya göndərildi",
         "decision": "Qərar istənildi",

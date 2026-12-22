@@ -17,7 +17,9 @@ import {
   type TaskAssignmentRow,
   type TaskListFilter,
   type TaskTargetInsert,
+  type TaskUpdate,
   type TaskWithRelations,
+  taskControlRepository,
   taskRepository,
   taskRequestRepository,
 } from "@chatbotx.io/database/repositories"
@@ -53,6 +55,7 @@ import {
   requireTaskText,
 } from "./changes"
 import { queueWindow, resolveTaskDueWindow } from "./due-window"
+import { closeExecutionInterval } from "./execution"
 import {
   buildNotifyEventsFromChanges,
   expandMentionUserIds,
@@ -66,6 +69,7 @@ import {
   taskForbiddenException,
 } from "./permissions"
 import { loadTaskQueue, type QueuePage, type TaskQueueInput } from "./queue"
+import { handOffReviews } from "./reviewer-handoff"
 import type { TaskAssignee, TaskPatch } from "./types"
 import { type TaskTargetVisibility, type TaskView, toTaskView } from "./view"
 
@@ -409,10 +413,14 @@ class TaskService extends BaseService {
           409,
         )
       }
-      if (
-        closing &&
-        (await taskRequestRepository.lockActive(tx, workspaceId, id))
-      ) {
+      const boundary =
+        input.patch.status ||
+        input.patch.assignee ||
+        input.patch.dueAt !== undefined
+      const active = boundary
+        ? await taskRequestRepository.lockActive(tx, workspaceId, id)
+        : null
+      if (closing && active) {
         throw new ChatbotXException(
           "Resolve the active task request first",
           "CONFLICT",
@@ -432,6 +440,22 @@ class TaskService extends BaseService {
       }
       const byUserId = actorUserId(actor)
       const events = buildTaskChangeEvents(task, patch, byUserId)
+      if (
+        set.status ||
+        set.dueAt !== undefined ||
+        set.assigneeUserId !== undefined
+      ) {
+        Object.assign(
+          events[0],
+          await closeExecutionInterval(
+            tx,
+            task,
+            now,
+            active?.waitingSince ?? null,
+            set,
+          ),
+        )
+      }
       if (set.status === "done" && result) {
         events.push({ type: "result", from: task.status, to: "done", byUserId })
       }
@@ -859,10 +883,15 @@ class TaskService extends BaseService {
     tx?: DatabaseClient
   }): Promise<void> {
     const { workspaceId, userId, tx = db } = input
-    const workspace = await taskRepository.findWorkspace({ workspaceId, tx })
+    const workspace = await taskControlRepository.lockWorkspace(
+      tx,
+      workspaceId,
+      true,
+    )
     if (!workspace || workspace.ownerId === userId) {
       return
     }
+    await handOffReviews(tx, workspaceId, userId, workspace.ownerId, null)
     const tasks = await taskRepository.listAssignedToUser({
       workspaceId,
       userId,
@@ -916,6 +945,27 @@ class TaskService extends BaseService {
     if (tasks.length === 0) {
       return
     }
+    const now = new Date()
+    const history = new Map<string, Partial<TaskSystemEvent>>()
+    for (const task of tasks) {
+      const active = await taskRequestRepository.lockActive(
+        tx,
+        workspaceId,
+        task.id,
+      )
+      const set: TaskUpdate = {}
+      history.set(
+        task.id,
+        await closeExecutionInterval(
+          tx,
+          task,
+          now,
+          active?.waitingSince ?? null,
+          set,
+        ),
+      )
+      await taskRepository.update({ tx, workspaceId, id: task.id, set })
+    }
     await taskRepository.assignToUser({
       workspaceId,
       taskIds: tasks.map((task) => task.id),
@@ -937,6 +987,7 @@ class TaskService extends BaseService {
           threadId: task.threadId,
           event: {
             type: "assignee",
+            ...history.get(task.id),
             from: encodeAssignee(task),
             to: `user:${ownerId}`,
             byUserId: null,
@@ -1173,7 +1224,7 @@ class TaskService extends BaseService {
     }
   }
 
-  private async assertAssignable(
+  async assertAssignable(
     workspaceId: string,
     assignee: TaskAssignee,
     tx?: DatabaseClient,
@@ -1294,7 +1345,7 @@ class TaskService extends BaseService {
     ]
   }
 
-  private async addWatcherRows(input: {
+  async addWatcherRows(input: {
     taskId: string
     threadId: string
     userIds: string[]

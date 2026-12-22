@@ -9427,7 +9427,15 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "control": {
+        "title": "管理",
+        "enabled": "確認が必要です",
+        "disabled": "確認が不要になりました",
+        "explain": "説明を求めました",
+        "reopen": "タスクを再開しました"
+      },
       "requests": {
+        "redirect": "依頼をオーナーに移しました",
         "title": "依頼",
         "review": "確認を依頼しました",
         "decision": "判断を依頼しました",

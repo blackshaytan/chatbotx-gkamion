@@ -29,6 +29,7 @@ import {
   requireTaskText,
 } from "./changes"
 import { resolveControlIdentity } from "./control-identity"
+import { closeExecutionInterval } from "./execution"
 import { taskForbiddenException } from "./permissions"
 import {
   replyState,
@@ -226,6 +227,7 @@ const transition = async (
 const persist = async (
   ctx: Context,
   change: Change,
+  current: TaskRequestModel | null,
   principal: TaskPrincipal,
   attachments: InternalMessageAttachment[],
 ) => {
@@ -234,6 +236,7 @@ const persist = async (
   const { workspaceId, userId, tokenId } = principal
   const eventKey = `${request.id}:${request.revision}:${action}`
   const dueEvents: InternalMessageInsert[] = []
+  const set: ReturnType<typeof buildTaskUpdateSet> = {}
   if (patch) {
     const prepared = prepareTaskPatch(
       task,
@@ -241,7 +244,7 @@ const persist = async (
       now,
       action === "rework" ? text : undefined,
     )
-    const set = buildTaskUpdateSet(task, prepared, now)
+    Object.assign(set, buildTaskUpdateSet(task, prepared, now))
     if (action === "rework") {
       set.needsNewDue = false
       // The queue derives the original deadline and reschedule count from due events.
@@ -259,9 +262,19 @@ const persist = async (
         }
       }
     }
-    if (Object.keys(set).length) {
-      await taskRepository.update({ tx, workspaceId, id: task.id, set })
-    }
+  }
+  const attribution =
+    action === "claim"
+      ? {}
+      : await closeExecutionInterval(
+          tx,
+          task,
+          now,
+          current?.waitingSince ?? null,
+          set,
+        )
+  if (Object.keys(set).length) {
+    await taskRepository.update({ tx, workspaceId, id: task.id, set })
   }
   const row = systemMessageRow({
     workspaceId,
@@ -271,6 +284,7 @@ const persist = async (
     byTokenId: tokenId ?? undefined,
     event: {
       type: "request",
+      ...attribution,
       requestId: request.id,
       revision: request.revision,
       requestAction: action,
@@ -310,6 +324,10 @@ const execute = async (input: Command) => {
     })
   }
   const result = await db.transaction(async (tx) => {
+    const workspace = await control.lockWorkspace(tx, workspaceId)
+    if (!workspace) {
+      throw taskForbiddenException()
+    }
     const task = await taskRepository.findById({
       tx,
       workspaceId,
@@ -320,10 +338,6 @@ const execute = async (input: Command) => {
       throw notFoundException("Task not found")
     }
     const current = await requests.lockActive(tx, workspaceId, id)
-    const workspace = await control.lockWorkspace(tx, workspaceId)
-    if (!workspace) {
-      throw taskForbiddenException()
-    }
     const { manage, accessScope } = await resolveControlIdentity(
       tx,
       principal,
@@ -334,7 +348,7 @@ const execute = async (input: Command) => {
     }
     const ctx = { tx, task, manage, ...workspace, now: new Date() }
     const change = await transition(ctx, current, input)
-    await persist(ctx, change, principal, attachments)
+    await persist(ctx, change, current, principal, attachments)
     const view = await taskService.get({ workspaceId, id, accessScope }, tx)
     return { task: view, request: change.request }
   })

@@ -9427,7 +9427,15 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "control": {
+        "title": "Kontrolle",
+        "enabled": "Prüfung erforderlich",
+        "disabled": "Prüfung nicht mehr erforderlich",
+        "explain": "Erläuterung angefordert",
+        "reopen": "Aufgabe wieder geöffnet"
+      },
       "requests": {
+        "redirect": "Anfrage an Inhaber übertragen",
         "title": "Anfrage",
         "review": "Zur Prüfung eingereicht",
         "decision": "Entscheidung angefordert",

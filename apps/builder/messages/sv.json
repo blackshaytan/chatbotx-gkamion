@@ -9427,7 +9427,15 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "control": {
+        "title": "Uppföljning",
+        "enabled": "Granskning krävs",
+        "disabled": "Granskning är valfri",
+        "explain": "Förklaring begärd",
+        "reopen": "Uppgiften öppnad igen"
+      },
       "requests": {
+        "redirect": "Begäran överförd till ägaren",
         "title": "Begäran",
         "review": "Skickat för granskning",
         "decision": "Beslut begärt",

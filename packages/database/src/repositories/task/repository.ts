@@ -8,6 +8,7 @@ import {
   isNotNull,
   isNull,
   lte,
+  notExists,
 } from "../../client"
 import { OPEN_TASK_STATUSES } from "../../partials/task"
 import {
@@ -17,6 +18,7 @@ import {
   inboxTeamModel,
   internalThreadModel,
   taskModel,
+  taskRequestModel,
   taskTargetModel,
   taskWatcherModel,
   workspaceMemberModel,
@@ -43,12 +45,7 @@ export type TaskWithRelations = TaskModel & {
   watchers: { userId: string }[]
   targets: TaskTargetWithContact[]
 }
-export type TaskAssignmentRow = {
-  id: string
-  threadId: string
-  assigneeUserId: string | null
-  assigneeTeamId: string | null
-}
+export type TaskAssignmentRow = Pick<TaskModel, keyof typeof assignmentColumns>
 
 /** Fields required by task reminder/overdue notification delivery. */
 export type TaskDueNotificationRow = {
@@ -79,10 +76,30 @@ const withRelations = {
 
 const assignmentColumns = {
   id: taskModel.id,
+  workspaceId: taskModel.workspaceId,
+  status: taskModel.status,
+  dueAt: taskModel.dueAt,
+  executionAccountedAt: taskModel.executionAccountedAt,
+  executionOverdueMs: taskModel.executionOverdueMs,
+  needsNewDue: taskModel.needsNewDue,
   threadId: taskModel.threadId,
   assigneeUserId: taskModel.assigneeUserId,
   assigneeTeamId: taskModel.assigneeTeamId,
 }
+
+const notWaiting = (tx: DatabaseClient) =>
+  notExists(
+    tx
+      .select({ id: taskRequestModel.id })
+      .from(taskRequestModel)
+      .where(
+        and(
+          eq(taskRequestModel.workspaceId, taskModel.workspaceId),
+          eq(taskRequestModel.taskId, taskModel.id),
+          eq(taskRequestModel.phase, "waiting"),
+        ),
+      ),
+  )
 
 class TaskRepository {
   readonly getCardContext = getCardContext
@@ -456,6 +473,8 @@ class TaskRepository {
           eq(taskModel.assigneeUserId, userId),
         ),
       )
+      .orderBy(taskModel.id)
+      .for("update")
   }
 
   async listAssignedToTeams(props: {
@@ -476,6 +495,8 @@ class TaskRepository {
           inArray(taskModel.assigneeTeamId, teamIds),
         ),
       )
+      .orderBy(taskModel.id)
+      .for("update")
   }
 
   async assignToUser(props: {
@@ -512,6 +533,8 @@ class TaskRepository {
         and(
           inArray(taskModel.status, [...OPEN_TASK_STATUSES]),
           isNotNull(taskModel.remindAt),
+          notWaiting(tx),
+          eq(taskModel.needsNewDue, false),
           lte(taskModel.remindAt, now),
           isNull(taskModel.remindedAt),
         ),
@@ -540,6 +563,8 @@ class TaskRepository {
         and(
           inArray(taskModel.status, [...OPEN_TASK_STATUSES]),
           isNotNull(taskModel.dueAt),
+          notWaiting(tx),
+          eq(taskModel.needsNewDue, false),
           lte(taskModel.dueAt, now),
           isNull(taskModel.overdueNotifiedAt),
         ),

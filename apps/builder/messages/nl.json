@@ -9427,7 +9427,15 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "control": {
+        "title": "Toezicht",
+        "enabled": "Controle vereist",
+        "disabled": "Controle niet meer vereist",
+        "explain": "Uitleg gevraagd",
+        "reopen": "Taak heropend"
+      },
       "requests": {
+        "redirect": "Verzoek overgedragen aan eigenaar",
         "title": "Verzoek",
         "review": "Ter controle ingediend",
         "decision": "Besluit gevraagd",

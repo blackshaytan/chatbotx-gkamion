@@ -9427,7 +9427,15 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "control": {
+        "title": "Pengawasan",
+        "enabled": "Peninjauan wajib",
+        "disabled": "Peninjauan opsional",
+        "explain": "Penjelasan diminta",
+        "reopen": "Tugas dibuka kembali"
+      },
       "requests": {
+        "redirect": "Permintaan dialihkan kepada pemilik",
         "title": "Permintaan",
         "review": "Dikirim untuk ditinjau",
         "decision": "Keputusan diminta",

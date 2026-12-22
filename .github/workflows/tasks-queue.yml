@@ -110,7 +110,7 @@ jobs:
       - working-directory: packages/database
         run: pnpm exec vitest run __tests__/task-list-where.test.ts __tests__/task-partial.test.ts __tests__/task-control
       - working-directory: packages/business
-        run: pnpm exec vitest run __tests__/task/
+        run: pnpm exec vitest run __tests__/task/ __tests__/workspace-member.service.test.ts __tests__/workspace-member-delete-clears-inbox-owner.test.ts
       - working-directory: apps/builder
         run: pnpm exec vitest run __tests__/tasks- __tests__/task-attachment-route.test.ts __tests__/use-conversation-id-param.test.tsx
 
@@ -155,4 +155,4 @@ jobs:
           pnpm --filter @chatbotx.io/business test:db task-transitions.test.ts \
             --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/transitions.json"
           # The suite skips by default. A skipped suite must never satisfy this job.
-          jq -e '.numPassedTests >= 12 and .numPassedTests == .numTotalTests' "$RUNNER_TEMP/transitions.json"
+          jq -e '.numPassedTests >= 16 and .numPassedTests == .numTotalTests' "$RUNNER_TEMP/transitions.json"

@@ -6,6 +6,7 @@ const repo = vi.hoisted(() => ({
     listAssignedToUser: vi.fn(),
     listAssignedToTeams: vi.fn(),
     assignToUser: vi.fn(),
+    update: vi.fn(),
     insertWatchers: vi.fn(),
     deleteWatchersForUser: vi.fn(),
   },
@@ -19,6 +20,11 @@ const repo = vi.hoisted(() => ({
 vi.mock("@chatbotx.io/database/client", () => ({ db: {} }))
 vi.mock("@chatbotx.io/database/repositories", () => ({
   taskRepository: repo.task,
+  taskControlRepository: { lockWorkspace: repo.task.findWorkspace },
+  taskRequestRepository: {
+    listReviewerTasks: vi.fn(async () => []),
+    lockActive: vi.fn(async () => null),
+  },
   internalThreadRepository: repo.thread,
   inboxTeamMemberRepository: {},
 }))

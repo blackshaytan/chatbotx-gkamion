@@ -9427,7 +9427,15 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "control": {
+        "title": "Supervisione",
+        "enabled": "Verifica obbligatoria",
+        "disabled": "Verifica facoltativa",
+        "explain": "Spiegazione richiesta",
+        "reopen": "Attività riaperta"
+      },
       "requests": {
+        "redirect": "Richiesta trasferita al proprietario",
         "title": "Richiesta",
         "review": "Inviato per la verifica",
         "decision": "Decisione richiesta",

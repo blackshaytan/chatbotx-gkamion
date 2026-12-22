@@ -9427,7 +9427,15 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "control": {
+        "title": "監督",
+        "enabled": "必須驗收",
+        "disabled": "已取消強制驗收",
+        "explain": "已要求說明",
+        "reopen": "任務已重新開啟"
+      },
       "requests": {
+        "redirect": "請求已轉交給擁有者",
         "title": "請求",
         "review": "已提交審核",
         "decision": "已請求決策",

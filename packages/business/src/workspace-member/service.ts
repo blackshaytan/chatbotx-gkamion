@@ -109,6 +109,13 @@ export class WorkspaceMemberService extends BaseService {
       })
 
       if (found) {
+        // Lock the control scope and hand off active reviews while the member
+        // and grant still exist. The delete below cascades the grant.
+        await taskService.reassignFromMember({
+          workspaceId,
+          userId: found.userId,
+          tx,
+        })
         await notificationRepository.deleteForUser({
           workspaceId,
           userId: found.userId,
@@ -126,11 +133,6 @@ export class WorkspaceMemberService extends BaseService {
         )
 
       if (found) {
-        await taskService.reassignFromMember({
-          workspaceId,
-          userId: found.userId,
-          tx,
-        })
         // Direct repository call: going through smtpOwnershipService would
         // import this module back (smtp-ownership → workspace-member/service).
         await inboxRepository.clearOwnerForUser({

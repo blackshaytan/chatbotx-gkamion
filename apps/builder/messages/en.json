@@ -9440,7 +9440,15 @@
         "maxFiles": "You can attach up to 10 files.",
         "fileTooLarge": "Each file must be 25 MB or smaller."
       },
+      "control": {
+        "title": "Supervision",
+        "enabled": "Review required",
+        "disabled": "Review no longer required",
+        "explain": "Explanation requested",
+        "reopen": "Task reopened"
+      },
       "requests": {
+        "redirect": "Request transferred to owner",
         "title": "Request",
         "review": "Submitted for review",
         "decision": "Decision requested",

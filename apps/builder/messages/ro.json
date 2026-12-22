@@ -9427,7 +9427,15 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "control": {
+        "title": "Supraveghere",
+        "enabled": "Verificare obligatorie",
+        "disabled": "Verificare opțională",
+        "explain": "Explicație solicitată",
+        "reopen": "Sarcină redeschisă"
+      },
       "requests": {
+        "redirect": "Solicitare transferată proprietarului",
         "title": "Solicitare",
         "review": "Trimis pentru verificare",
         "decision": "Decizie solicitată",

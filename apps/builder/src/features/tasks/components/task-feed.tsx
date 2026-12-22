@@ -49,6 +49,7 @@ const priorityLabelKeyByPriority = {
 
 const systemEventKeyByType = {
   created: "feed.system.created",
+  control: "feed.control.title",
   request: "feed.requests.title",
   status: "feed.system.status",
   result: "feed.system.result",
@@ -130,6 +131,9 @@ export const TaskFeed = ({ task, workspaceId }: TaskFeedProps) => {
   }
 
   const eventLabel = (event: TaskSystemEvent) => {
+    if (event.controlAction) {
+      return t(`feed.control.${event.controlAction}`)
+    }
     if (event.requestAction) {
       return t(`feed.requests.${event.requestAction}`)
     }
@@ -198,7 +202,9 @@ export const TaskFeed = ({ task, workspaceId }: TaskFeedProps) => {
                       <p className="text-muted-foreground">
                         {eventLabel(event)}
                       </p>
-                      {item.text || event.requestAction ? (
+                      {item.text ||
+                      event.requestAction ||
+                      event.controlAction ? (
                         <>
                           {item.text && (
                             <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">

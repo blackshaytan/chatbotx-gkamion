@@ -9427,7 +9427,15 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "control": {
+        "title": "الإشراف",
+        "enabled": "المراجعة إلزامية",
+        "disabled": "المراجعة اختيارية",
+        "explain": "طُلب تفسير",
+        "reopen": "أُعيد فتح المهمة"
+      },
       "requests": {
+        "redirect": "نُقل الطلب إلى المالك",
         "title": "طلب",
         "review": "تم الإرسال للمراجعة",
         "decision": "طُلب اتخاذ قرار",

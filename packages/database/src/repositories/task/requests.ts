@@ -2,6 +2,7 @@ import { and, type DatabaseClient, eq, inArray } from "../../client"
 import {
   taskNotificationOutboxModel as outbox,
   taskRequestModel as request,
+  taskModel,
 } from "../../schema"
 
 type Current = typeof request.$inferSelect
@@ -20,6 +21,31 @@ type RequestChange = Partial<
 >
 
 export const taskRequestRepository = {
+  async listReviewerTasks(
+    tx: DatabaseClient,
+    workspaceId: string,
+    userId: string,
+  ) {
+    return await tx
+      .select({ taskId: request.taskId, threadId: taskModel.threadId })
+      .from(request)
+      .innerJoin(
+        taskModel,
+        and(
+          eq(taskModel.workspaceId, request.workspaceId),
+          eq(taskModel.id, request.taskId),
+        ),
+      )
+      .where(
+        and(
+          eq(request.workspaceId, workspaceId),
+          eq(request.reviewerUserId, userId),
+          inArray(request.phase, ["waiting", "clarification"]),
+        ),
+      )
+      .orderBy(taskModel.id)
+      .for("update", { of: taskModel })
+  },
   async lockActive(tx: DatabaseClient, workspaceId: string, taskId: string) {
     const [row] = await tx
       .select()

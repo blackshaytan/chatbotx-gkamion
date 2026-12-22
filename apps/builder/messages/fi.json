@@ -9427,7 +9427,15 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "control": {
+        "title": "Valvonta",
+        "enabled": "Tarkistus vaaditaan",
+        "disabled": "Tarkistus vapaaehtoinen",
+        "explain": "Selitystä pyydetty",
+        "reopen": "Tehtävä avattu uudelleen"
+      },
       "requests": {
+        "redirect": "Pyyntö siirretty omistajalle",
         "title": "Pyyntö",
         "review": "Lähetetty tarkistettavaksi",
         "decision": "Päätöstä pyydetty",

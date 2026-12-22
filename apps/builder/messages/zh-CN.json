@@ -9427,7 +9427,15 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "control": {
+        "title": "监督",
+        "enabled": "必须验收",
+        "disabled": "已取消强制验收",
+        "explain": "已要求解释",
+        "reopen": "任务已重新打开"
+      },
       "requests": {
+        "redirect": "请求已转交给所有者",
         "title": "请求",
         "review": "已提交审核",
         "decision": "已请求决策",

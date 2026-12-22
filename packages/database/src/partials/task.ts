@@ -71,6 +71,7 @@ export const isValidTaskBucketFilter = (input: {
 
 export const taskSystemEventTypes = z.enum([
   "created",
+  "control",
   "request",
   "status",
   "result",
@@ -89,6 +90,14 @@ export const taskRequestActions = z.enum([
   "declined",
   "accepted",
   "rework",
+  "redirect",
+])
+
+export const taskControlActions = z.enum([
+  "enabled",
+  "disabled",
+  "explain",
+  "reopen",
 ])
 
 /** `from`/`to` are status/priority values, ISO dates, or `user:<id>` / `team:<id>`. */
@@ -101,6 +110,8 @@ export type TaskSystemEvent = {
   requestId?: string
   revision?: number
   requestAction?: z.infer<typeof taskRequestActions>
+  controlAction?: z.infer<typeof taskControlActions>
+  execution?: { assignee: string | null; overdueMs: number }
 }
 
 export type InternalSystemEvent =
