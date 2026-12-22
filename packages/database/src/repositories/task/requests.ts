@@ -119,11 +119,11 @@ export const taskRequestRepository = {
     return updated
   },
   async enqueue(tx: DatabaseClient, values: typeof outbox.$inferInsert) {
-    await tx.insert(outbox).values(values)
+    await tx.insert(outbox).values(values).onConflictDoNothing()
   },
   async enqueueMany(tx: DatabaseClient, rows: (typeof outbox.$inferInsert)[]) {
     if (rows.length) {
-      await tx.insert(outbox).values(rows)
+      await tx.insert(outbox).values(rows).onConflictDoNothing()
     }
   },
 }

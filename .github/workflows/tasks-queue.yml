@@ -7,17 +7,27 @@ on:
       - .github/workflows/tasks-queue.yml
       - apps/builder/visual-tests/tasks/**
       - apps/builder/src/features/tasks/**
+      - apps/builder/src/features/notifications/**
       - apps/builder/src/features/conversations/hooks/use-conversation-id-param.ts
       - apps/builder/src/features/messages/message-head.tsx
+      - apps/builder/messages/**
       - apps/builder/__tests__/task*
+      - apps/builder/__tests__/notifications*
       - apps/builder/__tests__/use-conversation-id-param.test.tsx
+      - apps/worker/src/schedule/handlers/task-due-scan.ts
+      - apps/worker/__tests__/task-due-scan.test.ts
       - packages/business/src/task/**
+      - packages/business/src/notification/**
       - packages/business/src/internal-thread/**
       - packages/business/__tests__/task/**
+      - packages/business/__tests__/notification/**
       - packages/business/__tests__/integration/task-transitions.test.ts
       - packages/business/__tests__/integration/task-control-query.test.ts
+      - packages/business/__tests__/integration/task-notification-delivery.test.ts
       - packages/database/src/partials/task.ts
       - packages/database/src/partials/task-control.ts
+      - packages/database/src/partials/notification.ts
+      - packages/database/src/partials/workspace.ts
       - packages/database/src/schema/task*.ts
       - packages/database/drizzle/*_task_control_requests/**
       - packages/database/src/repositories/task/**
@@ -111,9 +121,11 @@ jobs:
       - working-directory: packages/database
         run: pnpm exec vitest run __tests__/task-list-where.test.ts __tests__/task-partial.test.ts __tests__/task-control
       - working-directory: packages/business
-        run: pnpm exec vitest run __tests__/task/ __tests__/workspace-member.service.test.ts __tests__/workspace-member-delete-clears-inbox-owner.test.ts
+        run: pnpm exec vitest run __tests__/task/ __tests__/notification/service.test.ts __tests__/workspace-member.service.test.ts __tests__/workspace-member-delete-clears-inbox-owner.test.ts
       - working-directory: apps/builder
-        run: pnpm exec vitest run __tests__/tasks- __tests__/task-attachment-route.test.ts __tests__/use-conversation-id-param.test.tsx
+        run: pnpm exec vitest run __tests__/tasks- __tests__/task-attachment-route.test.ts __tests__/use-conversation-id-param.test.tsx __tests__/notifications-private-api.test.ts
+      - working-directory: apps/worker
+        run: pnpm exec vitest run __tests__/task-due-scan.test.ts
 
   transitions:
     needs: schema
@@ -198,3 +210,44 @@ jobs:
           pnpm --filter @chatbotx.io/business test:db task-control-query.test.ts \
             --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/control-queries.json"
           jq -e '.numPassedTests == 6 and .numPassedTests == .numTotalTests' "$RUNNER_TEMP/control-queries.json"
+
+  notification-delivery:
+    needs: schema
+    if: needs.schema.outputs.draft == 'false'
+    name: Durable task request notifications on temporary PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: timescale/timescaledb-ha:pg18-all
+        env:
+          POSTGRES_DB: chatbotx_task_test
+          POSTGRES_USER: task_test
+          POSTGRES_PASSWORD: ephemeral_test_only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U task_test -d chatbotx_task_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Deliver request notifications on the disposable runner database
+        env:
+          DATABASE_URL: postgresql://task_test:ephemeral_test_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/chatbotx_task_test
+          DATABASE_DEBUG: "false"
+          RUN_TASK_TRANSITION_DB_TESTS: "1"
+        run: |
+          pnpm --filter @chatbotx.io/database db:migrate
+          pnpm --filter @chatbotx.io/business test:db task-notification-delivery.test.ts \
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/notification-delivery.json"
+          jq -e '.numPassedTests == 7 and .numPassedTests == .numTotalTests' "$RUNNER_TEMP/notification-delivery.json"

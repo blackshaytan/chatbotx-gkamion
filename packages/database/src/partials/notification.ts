@@ -8,6 +8,13 @@ export const taskNotificationTypes = z.enum([
   "taskDueChanged",
   "taskReminder",
   "taskOverdue",
+  "taskRequestAssigned",
+  "taskRequestTaken",
+  "taskRequestOverdue",
+  "taskRequestAnswered",
+  "taskRequestClarification",
+  "taskRequestSupplement",
+  "taskIntervention",
 ])
 export type TaskNotificationType = z.infer<typeof taskNotificationTypes>
 

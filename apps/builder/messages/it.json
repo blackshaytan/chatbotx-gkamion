@@ -9273,7 +9273,14 @@
       "taskReminder": "Reminder for “{task}”",
       "taskOverdue": "Task “{task}” is overdue",
       "chatMessage": "New message from {actor}",
-      "chatMessages": "{count} new messages from {actor}"
+      "chatMessages": "{count} new messages from {actor}",
+      "taskRequestAssigned": "You were assigned a request for “{task}”",
+      "taskRequestTaken": "Responsibility for a request on “{task}” changed",
+      "taskRequestOverdue": "The response to a request on “{task}” is overdue",
+      "taskRequestAnswered": "A request on “{task}” was answered",
+      "taskRequestClarification": "A request on “{task}” needs clarification",
+      "taskRequestSupplement": "A request on “{task}” was supplemented",
+      "taskIntervention": "A manager updated “{task}”"
     },
     "settings": {
       "title": "Notification settings",
@@ -9311,6 +9318,34 @@
       "chatMessage": {
         "label": "Chat messages",
         "description": "When a chat participant sends a message."
+      },
+      "taskRequestAssigned": {
+        "label": "Request assignments",
+        "description": "When a review or decision request is assigned to you."
+      },
+      "taskRequestTaken": {
+        "label": "Request responsibility",
+        "description": "When a request is taken or handed to another reviewer."
+      },
+      "taskRequestOverdue": {
+        "label": "Overdue responses",
+        "description": "When a waiting request passes its response deadline."
+      },
+      "taskRequestAnswered": {
+        "label": "Request answers",
+        "description": "When a reviewer answers your request or returns a result."
+      },
+      "taskRequestClarification": {
+        "label": "Clarification requests",
+        "description": "When a reviewer asks you to clarify a request."
+      },
+      "taskRequestSupplement": {
+        "label": "Request supplements",
+        "description": "When a manager adds details to a waiting request."
+      },
+      "taskIntervention": {
+        "label": "Manager interventions",
+        "description": "When a manager changes assignment, deadline, priority, or control."
       }
     }
   },

@@ -9260,7 +9260,14 @@
       "taskReminder": "Напоминание о задаче «{task}»",
       "taskOverdue": "Задача «{task}» просрочена",
       "chatMessage": "Новое сообщение от {actor}",
-      "chatMessages": "{count} новых сообщений от {actor}"
+      "chatMessages": "{count} новых сообщений от {actor}",
+      "taskRequestAssigned": "Вам назначен запрос по задаче «{task}»",
+      "taskRequestTaken": "Изменился ответственный по запросу задачи «{task}»",
+      "taskRequestOverdue": "Ответ по запросу задачи «{task}» просрочен",
+      "taskRequestAnswered": "По запросу задачи «{task}» дан ответ",
+      "taskRequestClarification": "По запросу задачи «{task}» нужно уточнение",
+      "taskRequestSupplement": "Запрос по задаче «{task}» дополнен",
+      "taskIntervention": "Руководитель изменил задачу «{task}»"
     },
     "settings": {
       "title": "Настройки уведомлений",
@@ -9298,6 +9305,34 @@
       "chatMessage": {
         "label": "Сообщения чата",
         "description": "Когда участник чата отправляет сообщение."
+      },
+      "taskRequestAssigned": {
+        "label": "Назначение запросов",
+        "description": "Когда вам назначают проверку или запрос решения."
+      },
+      "taskRequestTaken": {
+        "label": "Смена ответственного",
+        "description": "Когда запрос берут или передают другому руководителю."
+      },
+      "taskRequestOverdue": {
+        "label": "Просроченные ответы",
+        "description": "Когда ожидание ответа по запросу превышает срок."
+      },
+      "taskRequestAnswered": {
+        "label": "Ответы по запросам",
+        "description": "Когда руководитель отвечает на ваш запрос или возвращает результат."
+      },
+      "taskRequestClarification": {
+        "label": "Запросы уточнения",
+        "description": "Когда руководитель просит уточнить запрос."
+      },
+      "taskRequestSupplement": {
+        "label": "Дополнения запроса",
+        "description": "Когда менеджер дополняет ожидающий запрос."
+      },
+      "taskIntervention": {
+        "label": "Вмешательства руководителя",
+        "description": "Когда руководитель меняет исполнителя, срок, приоритет или контроль."
       }
     }
   },

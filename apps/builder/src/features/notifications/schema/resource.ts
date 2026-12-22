@@ -57,6 +57,13 @@ export const notificationPreferencesResource = z.object({
   taskDueChanged: z.boolean(),
   taskReminder: z.boolean(),
   taskOverdue: z.boolean(),
+  taskRequestAssigned: z.boolean(),
+  taskRequestTaken: z.boolean(),
+  taskRequestOverdue: z.boolean(),
+  taskRequestAnswered: z.boolean(),
+  taskRequestClarification: z.boolean(),
+  taskRequestSupplement: z.boolean(),
+  taskIntervention: z.boolean(),
   chatMessage: z.boolean(),
 })
 

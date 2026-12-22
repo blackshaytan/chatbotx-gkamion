@@ -15,10 +15,19 @@ const repo = vi.hoisted(() => ({
     listMembers: vi.fn(),
   },
   task: {
+    findById: vi.fn(),
     listWatcherUserIds: vi.fn(),
     listMemberUserIds: vi.fn(),
     claimDueReminders: vi.fn(),
     claimOverdue: vi.fn(),
+  },
+  outbox: {
+    claimOverdueRequests: vi.fn(),
+    listPendingEventKeys: vi.fn(),
+    lockPendingByEvent: vi.fn(),
+    markDelivered: vi.fn(),
+    findRequest: vi.fn(),
+    isExecutionNoticePaused: vi.fn(),
   },
   member: {
     listNotificationTypesByUserIds: vi.fn(),
@@ -28,13 +37,19 @@ const repo = vi.hoisted(() => ({
 }))
 
 vi.mock("@chatbotx.io/database/client", () => ({
-  db: {},
+  db: {
+    transaction: async (fn: (tx: unknown) => unknown) => await fn("tx"),
+  },
 }))
 vi.mock("@chatbotx.io/database/repositories", () => ({
   notificationRepository: repo.notification,
   chatRepository: repo.chat,
   taskRepository: repo.task,
+  taskNotificationOutboxRepository: repo.outbox,
   workspaceMemberRepository: repo.member,
+  inboxTeamMemberRepository: {
+    listUserIdsByTeamId: vi.fn(async () => []),
+  },
 }))
 
 const { notificationService } = await import("../../src/notification/service")
@@ -72,6 +87,12 @@ beforeEach(() => {
     },
   ])
   repo.notification.insertMany.mockResolvedValue([{ id: "n-1", userId: "w-1" }])
+  repo.outbox.isExecutionNoticePaused.mockResolvedValue(false)
+  repo.outbox.claimOverdueRequests.mockResolvedValue([])
+  repo.outbox.listPendingEventKeys.mockResolvedValue([])
+  repo.outbox.lockPendingByEvent.mockResolvedValue([])
+  repo.outbox.markDelivered.mockResolvedValue(undefined)
+  repo.outbox.findRequest.mockResolvedValue(null)
   repo.notification.upsertChatUnread.mockImplementation(
     async ({ rows }: { rows: Array<{ userId: string }> }) =>
       rows.map((row) => ({ id: `chat-${row.userId}`, userId: row.userId })),
@@ -102,6 +123,21 @@ describe("notificationService.notifyTask", () => {
     await notificationService.notifyTask(notifyInput)
 
     expect(listener).toHaveBeenCalledTimes(1)
+  })
+
+  test("notifyTaskReminder skips a paused waiting task", async () => {
+    repo.outbox.isExecutionNoticePaused.mockResolvedValueOnce(true)
+
+    await notificationService.notifyTaskReminder({
+      id: "t-1",
+      workspaceId: "ws-1",
+      title: "Reminder",
+      assigneeUserId: "u-assignee",
+      assigneeTeamId: null,
+      createdByUserId: "u-creator",
+    })
+
+    expect(repo.notification.insertMany).not.toHaveBeenCalled()
   })
 
   test("notifyTaskReminder notifies the assignee with a system actor", async () => {
@@ -421,7 +457,12 @@ describe("notificationService.processDueTaskNotifications", () => {
 
     const result = await scan()
 
-    expect(result).toEqual({ reminders: 1, overdue: 1 })
+    expect(result).toEqual({
+      reminders: 1,
+      overdue: 1,
+      requestOverdue: 0,
+      delivered: 0,
+    })
     expect(reminder).toHaveBeenCalledTimes(1)
     expect(overdue).toHaveBeenCalledTimes(1)
   })
@@ -464,6 +505,230 @@ describe("notificationService.processDueTaskNotifications", () => {
     const result = await scan()
 
     expect(result.reminders).toBe(2)
+  })
+
+  test("claims overdue waiting requests and delivers pending outbox events", async () => {
+    repo.outbox.claimOverdueRequests.mockResolvedValueOnce([
+      {
+        id: "r-1",
+        workspaceId: "ws-1",
+        taskId: "t-1",
+        reviewerUserId: "u-reviewer",
+        title: "Due request",
+      },
+    ])
+    repo.outbox.listPendingEventKeys.mockResolvedValueOnce([
+      { workspaceId: "ws-1", eventKey: "request:r-1:overdue" },
+    ])
+    repo.outbox.lockPendingByEvent.mockResolvedValueOnce([
+      {
+        id: "o-1",
+        workspaceId: "ws-1",
+        taskId: "t-1",
+        eventKey: "request:r-1:overdue",
+        recipientUserId: "u-reviewer",
+        kind: "overdue",
+        deliveredAt: null,
+      },
+    ])
+    repo.task.findById.mockResolvedValue({
+      id: "t-1",
+      title: "Due request",
+      assigneeUserId: "u-assignee",
+      assigneeTeamId: null,
+    })
+    repo.outbox.findRequest.mockResolvedValue({
+      phase: "waiting",
+      reviewerUserId: "u-reviewer",
+      requesterUserId: "u-assignee",
+    })
+    repo.notification.insertMany.mockResolvedValue([
+      { id: "n-overdue", userId: "u-reviewer" },
+    ])
+
+    const result = await scan()
+
+    expect(result).toEqual({
+      reminders: 0,
+      overdue: 0,
+      requestOverdue: 1,
+      delivered: 1,
+    })
+    expect(repo.notification.insertMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        rows: [
+          expect.objectContaining({
+            type: "taskRequestOverdue",
+            userId: "u-reviewer",
+          }),
+        ],
+        tx: "tx",
+      }),
+    )
+    expect(repo.outbox.markDelivered).toHaveBeenCalledWith({
+      ids: ["o-1"],
+      now: new Date("2026-10-23T12:00:00.000Z"),
+      tx: "tx",
+    })
+  })
+
+  test("extinguishes a stale overdue reminder when the request is no longer waiting", async () => {
+    repo.outbox.listPendingEventKeys.mockResolvedValueOnce([
+      { workspaceId: "ws-1", eventKey: "request:r-1:overdue" },
+    ])
+    repo.outbox.lockPendingByEvent.mockResolvedValueOnce([
+      {
+        id: "o-1",
+        workspaceId: "ws-1",
+        taskId: "t-1",
+        eventKey: "request:r-1:overdue",
+        recipientUserId: "u-reviewer",
+        kind: "overdue",
+        deliveredAt: null,
+      },
+    ])
+    repo.task.findById.mockResolvedValue({
+      id: "t-1",
+      title: "Closed request",
+      assigneeUserId: "u-assignee",
+      assigneeTeamId: null,
+    })
+    repo.outbox.findRequest.mockResolvedValue({
+      phase: "resolved",
+      reviewerUserId: "u-reviewer",
+      requesterUserId: "u-assignee",
+    })
+
+    const result = await scan()
+
+    expect(result.delivered).toBe(0)
+    expect(repo.notification.insertMany).not.toHaveBeenCalled()
+    expect(repo.outbox.markDelivered).toHaveBeenCalled()
+  })
+
+  test("notifies the current assignee when responsibility changed before delivery", async () => {
+    repo.outbox.listPendingEventKeys.mockResolvedValueOnce([
+      { workspaceId: "ws-1", eventKey: "intervene:m-1" },
+    ])
+    repo.outbox.lockPendingByEvent.mockResolvedValueOnce([
+      {
+        id: "o-2",
+        workspaceId: "ws-1",
+        taskId: "t-1",
+        eventKey: "intervene:m-1",
+        recipientUserId: "u-old",
+        kind: "assign",
+        deliveredAt: null,
+      },
+    ])
+    repo.task.findById.mockResolvedValue({
+      id: "t-1",
+      title: "Reassigned",
+      assigneeUserId: "u-new",
+      assigneeTeamId: null,
+    })
+    repo.notification.insertMany.mockResolvedValue([
+      { id: "n-assign", userId: "u-new" },
+    ])
+
+    await scan()
+
+    expect(repo.notification.insertMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        rows: [
+          expect.objectContaining({
+            type: "taskIntervention",
+            userId: "u-new",
+          }),
+        ],
+      }),
+    )
+  })
+
+  test("marks disabled preference deliveries without inserting a notification", async () => {
+    repo.outbox.listPendingEventKeys.mockResolvedValueOnce([
+      { workspaceId: "ws-1", eventKey: "r-1:1:review" },
+    ])
+    repo.outbox.lockPendingByEvent.mockResolvedValueOnce([
+      {
+        id: "o-3",
+        workspaceId: "ws-1",
+        taskId: "t-1",
+        eventKey: "r-1:1:review",
+        recipientUserId: "u-reviewer",
+        kind: "review",
+        deliveredAt: null,
+      },
+    ])
+    repo.task.findById.mockResolvedValue({
+      id: "t-1",
+      title: "Review",
+      assigneeUserId: "u-assignee",
+      assigneeTeamId: null,
+    })
+    repo.outbox.findRequest.mockResolvedValue({
+      phase: "waiting",
+      reviewerUserId: "u-reviewer",
+      requesterUserId: "u-assignee",
+    })
+    repo.member.listNotificationTypesByUserIds.mockResolvedValue([
+      {
+        userId: "u-reviewer",
+        notificationTypes: { taskRequestAssigned: false },
+      },
+    ])
+
+    await scan()
+
+    expect(repo.notification.insertMany).not.toHaveBeenCalled()
+    expect(repo.outbox.markDelivered).toHaveBeenCalled()
+  })
+
+  test("leaves outbox rows pending when the blocked-owner guard skips delivery", async () => {
+    repo.outbox.listPendingEventKeys.mockResolvedValueOnce([
+      { workspaceId: "ws-1", eventKey: "r-1:1:review" },
+    ])
+    const blockedGuard = vi.fn(async () => undefined)
+
+    const result = await scan(blockedGuard)
+
+    expect(result.delivered).toBe(0)
+    expect(repo.outbox.lockPendingByEvent).not.toHaveBeenCalled()
+    expect(repo.outbox.markDelivered).not.toHaveBeenCalled()
+  })
+
+  test("a failed outbox delivery does not mark the event delivered", async () => {
+    repo.outbox.listPendingEventKeys.mockResolvedValueOnce([
+      { workspaceId: "ws-1", eventKey: "r-1:1:review" },
+    ])
+    repo.outbox.lockPendingByEvent.mockResolvedValueOnce([
+      {
+        id: "o-4",
+        workspaceId: "ws-1",
+        taskId: "t-1",
+        eventKey: "r-1:1:review",
+        recipientUserId: "u-reviewer",
+        kind: "review",
+        deliveredAt: null,
+      },
+    ])
+    repo.task.findById.mockResolvedValue({
+      id: "t-1",
+      title: "Review",
+      assigneeUserId: "u-assignee",
+      assigneeTeamId: null,
+    })
+    repo.outbox.findRequest.mockResolvedValue({
+      phase: "waiting",
+      reviewerUserId: "u-reviewer",
+      requesterUserId: "u-assignee",
+    })
+    repo.notification.insertMany.mockRejectedValueOnce(new Error("boom"))
+
+    const result = await scan()
+
+    expect(result.delivered).toBe(0)
+    expect(repo.outbox.markDelivered).not.toHaveBeenCalled()
   })
 })
 

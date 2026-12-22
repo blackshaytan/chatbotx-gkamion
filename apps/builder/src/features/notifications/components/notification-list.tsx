@@ -26,6 +26,13 @@ const iconByType = {
   taskDueChanged: CalendarClockIcon,
   taskReminder: ClockIcon,
   taskOverdue: AlertTriangleIcon,
+  taskRequestAssigned: UserPlusIcon,
+  taskRequestTaken: UserPlusIcon,
+  taskRequestOverdue: AlertTriangleIcon,
+  taskRequestAnswered: CheckCircle2Icon,
+  taskRequestClarification: MessageSquareIcon,
+  taskRequestSupplement: MessageSquareIcon,
+  taskIntervention: CalendarClockIcon,
 } as const satisfies Record<TaskNotificationType, typeof UserPlusIcon>
 
 const statusLabelKeyByStatus = {
@@ -43,6 +50,13 @@ const notificationTextKeyByType = {
   taskDueChanged: "items.taskDueChanged",
   taskReminder: "items.taskReminder",
   taskOverdue: "items.taskOverdue",
+  taskRequestAssigned: "items.taskRequestAssigned",
+  taskRequestTaken: "items.taskRequestTaken",
+  taskRequestOverdue: "items.taskRequestOverdue",
+  taskRequestAnswered: "items.taskRequestAnswered",
+  taskRequestClarification: "items.taskRequestClarification",
+  taskRequestSupplement: "items.taskRequestSupplement",
+  taskIntervention: "items.taskIntervention",
 } as const satisfies Record<TaskNotificationType, string>
 
 const isTaskStatus = (value: string | null | undefined): value is TaskStatus =>

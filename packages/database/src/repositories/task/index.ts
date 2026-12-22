@@ -1,4 +1,5 @@
 export * from "./control"
 export * from "./list-where"
+export * from "./notification-outbox"
 export * from "./repository"
 export * from "./requests"
