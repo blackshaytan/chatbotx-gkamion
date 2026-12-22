@@ -57,7 +57,7 @@ const taskCommentsPublicRouter = {
       method: "GET",
       path: "/v1/tasks/{id}/comments",
       summary: "List task comments",
-      description: `${taskIdFrom} Returns the task's feed, newest first: comments and \`system\` events (created, status, result, due date, assignee, priority). Result text and deadline reasons are in \`text\`; corrections reference the original result in \`systemEvent.correctionOf\`. Returns \`{ data, pageCount }\`; page with \`page\`/\`perPage\`.`,
+      description: `${taskIdFrom} Returns the task's feed, newest first: comments and \`system\` events (created, status, result, due date, assignee, priority, request). Request events include \`systemEvent.requestId\`, \`revision\` and \`requestAction\`. Result text and deadline reasons are in \`text\`; corrections reference the original result in \`systemEvent.correctionOf\`. Returns \`{ data, pageCount }\`; page with \`page\`/\`perPage\`.`,
       tags,
     })
     .input(listTaskCommentsPublicRequest)

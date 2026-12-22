@@ -11,6 +11,7 @@ import {
   taskRepository,
 } from "@chatbotx.io/database/repositories"
 import type { TaskRequestModel } from "@chatbotx.io/database/types"
+import { RealtimeEventType } from "@chatbotx.io/partysocket-config"
 import {
   ChatbotXException,
   notFoundException,
@@ -18,8 +19,10 @@ import {
 } from "../errors"
 import { resolveTaskAttachments } from "../internal-thread/attachments"
 import { systemMessageRow } from "../internal-thread/message-rows"
+import { publishToWorkspaceParty } from "../platform/realtime-broadcast"
 import type { TaskPrincipal } from "./actor"
 import {
+  buildTaskChangeEvents,
   buildTaskUpdateSet,
   prepareTaskPatch,
   requireTaskText,
@@ -229,6 +232,8 @@ const persist = async (
   const { tx, task, now } = ctx
   const { request, action, recipient, text, patch } = change
   const { workspaceId, userId, tokenId } = principal
+  const eventKey = `${request.id}:${request.revision}:${action}`
+  const dueEvents = []
   if (patch) {
     const prepared = prepareTaskPatch(
       task,
@@ -239,12 +244,25 @@ const persist = async (
     const set = buildTaskUpdateSet(task, prepared, now)
     if (action === "rework") {
       set.needsNewDue = false
+      // The queue derives the original deadline and reschedule count from due events.
+      for (const event of buildTaskChangeEvents(task, prepared, userId)) {
+        if (event.type === "due") {
+          dueEvents.push({
+            ...systemMessageRow({
+              workspaceId,
+              threadId: task.threadId,
+              authorLabel: null,
+              event,
+            }),
+            dedupeKey: `${eventKey}:due`,
+          })
+        }
+      }
     }
     if (Object.keys(set).length) {
       await taskRepository.update({ tx, workspaceId, id: task.id, set })
     }
   }
-  const eventKey = `${request.id}:${request.revision}:${action}`
   const row = systemMessageRow({
     workspaceId,
     threadId: task.threadId,
@@ -263,7 +281,7 @@ const persist = async (
   })
   await internalThreadRepository.insertMessages({
     tx,
-    rows: [{ ...row, dedupeKey: eventKey, attachments }],
+    rows: [...dueEvents, { ...row, dedupeKey: eventKey, attachments }],
   })
   await requests.enqueue(tx, {
     workspaceId,
@@ -291,7 +309,7 @@ const execute = async (input: Command) => {
       items: input.attachments,
     })
   }
-  return await db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const task = await taskRepository.findById({
       tx,
       workspaceId,
@@ -320,6 +338,15 @@ const execute = async (input: Command) => {
     const view = await taskService.get({ workspaceId, id, accessScope }, tx)
     return { task: view, request: change.request }
   })
+  publishToWorkspaceParty(workspaceId, {
+    eventType: RealtimeEventType.taskCommentsChanged,
+    data: { taskId: id },
+  })
+  publishToWorkspaceParty(workspaceId, {
+    eventType: RealtimeEventType.taskChanged,
+    data: { taskId: id },
+  })
+  return result
 }
 
 export const taskRequestService = {

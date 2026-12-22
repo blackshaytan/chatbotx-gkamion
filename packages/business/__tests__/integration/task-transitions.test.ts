@@ -1,7 +1,10 @@
 // @vitest-environment node
 
 import { and, db, eq, inArray } from "@chatbotx.io/database/client"
-import { internalThreadRepository } from "@chatbotx.io/database/repositories"
+import {
+  internalThreadRepository,
+  taskRequestRepository,
+} from "@chatbotx.io/database/repositories"
 import {
   inboxTeamMemberModel,
   inboxTeamModel,
@@ -17,6 +20,7 @@ import {
 } from "@chatbotx.io/database/schema"
 import { createId } from "@chatbotx.io/utils"
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest"
+import { publishToWorkspaceParty } from "../../src/platform/realtime-broadcast"
 import { taskRequestService } from "../../src/task/request-service"
 import { taskService } from "../../src/task/service"
 
@@ -50,6 +54,9 @@ const canRunTaskTransitionDbTests = (): boolean => {
   }
 }
 
+vi.mock("../../src/platform/realtime-broadcast", () => ({
+  publishToWorkspaceParty: vi.fn(),
+}))
 vi.mock("../../src/audit/dispatcher", () => ({
   dispatchAuditRecord: vi.fn().mockResolvedValue(undefined),
 }))
@@ -490,7 +497,105 @@ describe.skipIf(!canRunTaskTransitionDbTests())(
       }
     })
 
+    test("failed notification enqueue rolls back the task, request and feed without broadcasting", async () => {
+      const { taskId, threadId } = await createTaskFixture()
+      await db
+        .update(taskModel)
+        .set({ assigneeUserId: member1Id, assigneeTeamId: null })
+        .where(eq(taskModel.id, taskId))
+      vi.mocked(publishToWorkspaceParty).mockClear()
+      const enqueue = vi
+        .spyOn(taskRequestRepository, "enqueue")
+        .mockRejectedValueOnce(new Error("Outbox unavailable"))
+      try {
+        await expect(
+          taskRequestService.submit({
+            principal: principal(member1Id),
+            id: taskId,
+            kind: "decision",
+            text: "Approve price?",
+            reviewerUserId: ownerId,
+          }),
+        ).rejects.toThrow("Outbox unavailable")
+      } finally {
+        enqueue.mockRestore()
+      }
+      expect(
+        await db
+          .select()
+          .from(taskRequestModel)
+          .where(eq(taskRequestModel.taskId, taskId)),
+      ).toHaveLength(0)
+      expect(
+        await db
+          .select()
+          .from(internalMessageModel)
+          .where(eq(internalMessageModel.threadId, threadId)),
+      ).toHaveLength(0)
+      const [task] = await db
+        .select()
+        .from(taskModel)
+        .where(eq(taskModel.id, taskId))
+      expect(task.status).toBe("todo")
+      expect(publishToWorkspaceParty).not.toHaveBeenCalled()
+    })
+
+    test("a simultaneous direct completion and review submission cannot both succeed", async () => {
+      const { taskId } = await createTaskFixture()
+      await db
+        .update(taskModel)
+        .set({ assigneeUserId: member1Id, assigneeTeamId: null })
+        .where(eq(taskModel.id, taskId))
+      const attempts = await Promise.allSettled([
+        taskService.complete({
+          workspaceId,
+          id: taskId,
+          actor: { kind: "user", userId: member1Id, isOwner: false },
+          result: "Delivered",
+        }),
+        taskRequestService.submit({
+          principal: principal(member1Id),
+          id: taskId,
+          kind: "review",
+          text: "Delivered",
+          reviewerUserId: ownerId,
+        }),
+      ])
+      expect(attempts.filter((r) => r.status === "fulfilled")).toHaveLength(1)
+      expect(attempts.find((r) => r.status === "rejected")).toMatchObject({
+        reason: { httpStatusCode: 409 },
+      })
+      const [task] = await db
+        .select()
+        .from(taskModel)
+        .where(eq(taskModel.id, taskId))
+      const requests = await db
+        .select()
+        .from(taskRequestModel)
+        .where(eq(taskRequestModel.taskId, taskId))
+      expect(requests).toHaveLength(task.status === "done" ? 0 : 1)
+    })
+
+    test("mandatory review blocks both direct close paths before submission, including automation", async () => {
+      const { taskId } = await createTaskFixture()
+      await db
+        .update(taskModel)
+        .set({ requiresReview: true })
+        .where(eq(taskModel.id, taskId))
+      for (const status of ["done", "canceled"] as const) {
+        await expect(
+          taskService.update({
+            workspaceId,
+            id: taskId,
+            actor: { kind: "flow", label: "Automation" },
+            patch: { status },
+          }),
+        ).rejects.toMatchObject({ httpStatusCode: 409 })
+      }
+    })
+
     test("review concurrent acceptance results in one success, one conflict, status done, two requestId events and two outbox records", async () => {
+      vi.mocked(publishToWorkspaceParty).mockClear()
       const { taskId, threadId } = await createTaskFixture()
       await db
         .update(taskModel)
@@ -555,6 +660,7 @@ describe.skipIf(!canRunTaskTransitionDbTests())(
         .from(taskNotificationOutboxModel)
         .where(eq(taskNotificationOutboxModel.taskId, taskId))
       expect(outbox).toHaveLength(2)
+      expect(publishToWorkspaceParty).toHaveBeenCalledTimes(4)
     })
 
     test("decision lifecycle through clarify, supplement, approved reaches in_progress and rejects stale revision", async () => {
@@ -715,9 +821,14 @@ describe.skipIf(!canRunTaskTransitionDbTests())(
 
       try {
         const { taskId } = await createTaskFixture()
+        const originalDue = new Date(Date.now() + 24 * 60 * 60_000)
         await db
           .update(taskModel)
-          .set({ assigneeUserId: member1Id, assigneeTeamId: null })
+          .set({
+            assigneeUserId: member1Id,
+            assigneeTeamId: null,
+            dueAt: originalDue,
+          })
           .where(eq(taskModel.id, taskId))
 
         const { request: initialReq } = await taskRequestService.submit({
@@ -772,6 +883,8 @@ describe.skipIf(!canRunTaskTransitionDbTests())(
         expect(reworkReq.outcome).toBe("rework")
         expect(reworkTask.status).toBe("in_progress")
         expect(reworkTask.dueAt).toEqual(futureDue)
+        expect(reworkTask.rescheduleCount).toBe(1)
+        expect(reworkTask.initialDueAt).toEqual(originalDue)
       } finally {
         await db
           .delete(taskControlGrantModel)

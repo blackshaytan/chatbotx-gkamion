@@ -8,6 +8,7 @@ Workspace members, API tokens (for example the Hermes agent) and, later, flows a
 - `TaskWatcher` — members who follow the task. The author and a member assignee are added automatically.
 - `TaskTarget` — links to a contact, a conversation, a client message (one per row). `messageId` has no foreign key (`Message` is sharded); it is accepted only with its `conversationId`.
 - `InternalThread` / `InternalThreadMember` / `InternalMessage` — the task feed: comments and `system` events for changes of status, due date, assignee and priority, plus results and corrections. A result or deadline reason uses the system message's `text`; it is not an editable comment.
+- `TaskRequest` — one active review or decision per task. `tasks.comments.list` exposes its immutable `systemEvent.type = "request"` entries with `requestId`, `revision` and `requestAction`. A decision never completes the task. Clarification pauses the supervisor's clock; a supplement resumes it. A new review after rework gets a new ID. While a request is active, direct completion and cancellation return `409`. The request write service is internal until the control API is enabled.
 
 ## Rules
 
