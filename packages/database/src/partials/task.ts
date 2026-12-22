@@ -85,6 +85,8 @@ export type TaskSystemEvent = {
   to: string | null
   byUserId: string | null
   correctionOf?: string
+  requestId?: string
+  revision?: number
 }
 
 export type InternalSystemEvent =

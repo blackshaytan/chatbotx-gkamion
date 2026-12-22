@@ -171,6 +171,8 @@ class TaskService extends BaseService {
           workspaceId,
           threadId: thread.id,
           title: input.title,
+          executionHistoryIncomplete: false,
+          executionAccountedAt: new Date(),
           description: input.description ?? null,
           priority: input.priority ?? "normal",
           dueAt,

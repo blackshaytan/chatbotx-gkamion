@@ -8,6 +8,7 @@ import {
   internalMessageModel,
   internalThreadModel,
   taskModel,
+  taskRequestModel,
   userModel,
   workspaceMemberModel,
   workspaceModel,
@@ -67,6 +68,21 @@ const member2Id = createId()
 const userIds = [ownerId, member1Id, member2Id]
 const workspaceId = createId()
 const teamId = createId()
+
+const calendarSnapshot = {
+  timezone: "UTC",
+  week: [
+    null,
+    [540, 1080] as [number, number],
+    [540, 1080] as [number, number],
+    [540, 1080] as [number, number],
+    [540, 1080] as [number, number],
+    [540, 1080] as [number, number],
+    null,
+  ],
+  warningMinutes: 60,
+  responseMinutes: 120,
+}
 
 const createTaskFixture = async () => {
   const threadId = createId()
@@ -277,6 +293,191 @@ describe.skipIf(!canRunTaskTransitionDbTests())(
 
       expect(unchangedTask?.status).toBe("todo")
       expect(unchangedTask?.completedAt).toBeNull()
+    })
+
+    test("active task request is unique across waiting and clarification, and allows resubmission after resolved", async () => {
+      const { taskId } = await createTaskFixture()
+      const req1Id = createId()
+      const req2Id = createId()
+
+      // Request 1 active in clarification phase
+      await db.insert(taskRequestModel).values({
+        id: req1Id,
+        workspaceId,
+        taskId,
+        kind: "review",
+        phase: "clarification",
+        requesterUserId: member1Id,
+        reviewerUserId: ownerId,
+        revision: 1,
+        waitingSince: null,
+        elapsedMs: 0,
+        warningAt: null,
+        respondBy: null,
+        calendarSnapshot,
+        resolvedAt: null,
+        outcome: null,
+      })
+
+      // Second active request for same task is rejected by partial unique index
+      const now = new Date()
+      await expect(
+        db.insert(taskRequestModel).values({
+          id: req2Id,
+          workspaceId,
+          taskId,
+          kind: "review",
+          phase: "waiting",
+          requesterUserId: member1Id,
+          reviewerUserId: ownerId,
+          revision: 2,
+          waitingSince: now,
+          elapsedMs: 0,
+          warningAt: new Date(now.getTime() + 60_000),
+          respondBy: new Date(now.getTime() + 120_000),
+          calendarSnapshot,
+          resolvedAt: null,
+          outcome: null,
+        }),
+      ).rejects.toThrow()
+
+      // Resolve request 1
+      await db
+        .update(taskRequestModel)
+        .set({
+          phase: "resolved",
+          resolvedAt: new Date(),
+          outcome: "rework",
+        })
+        .where(eq(taskRequestModel.id, req1Id))
+
+      // Resubmission is now allowed while preserving history
+      await db.insert(taskRequestModel).values({
+        id: req2Id,
+        workspaceId,
+        taskId,
+        kind: "review",
+        phase: "waiting",
+        requesterUserId: member1Id,
+        reviewerUserId: ownerId,
+        revision: 2,
+        waitingSince: now,
+        elapsedMs: 0,
+        warningAt: new Date(now.getTime() + 60_000),
+        respondBy: new Date(now.getTime() + 120_000),
+        calendarSnapshot,
+        resolvedAt: null,
+        outcome: null,
+      })
+
+      const history = await db
+        .select()
+        .from(taskRequestModel)
+        .where(eq(taskRequestModel.taskId, taskId))
+
+      expect(history).toHaveLength(2)
+      expect(history).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: req1Id,
+            phase: "resolved",
+            outcome: "rework",
+          }),
+          expect.objectContaining({ id: req2Id, phase: "waiting" }),
+        ]),
+      )
+    })
+
+    test("rejects request with mismatched workspaceId and cascades deletion on workspace delete", async () => {
+      const isolatedWorkspaceId = createId()
+      const isolatedThreadId = createId()
+      const isolatedTaskId = createId()
+      const isolatedReqId = createId()
+
+      try {
+        await db.insert(workspaceModel).values({
+          id: isolatedWorkspaceId,
+          name: `Task Isolated WS ${isolatedWorkspaceId}`,
+          ownerId,
+        })
+        await db.insert(internalThreadModel).values({
+          id: isolatedThreadId,
+          workspaceId: isolatedWorkspaceId,
+          type: "task",
+        })
+        await db.insert(taskModel).values({
+          id: isolatedTaskId,
+          workspaceId: isolatedWorkspaceId,
+          title: `Isolated Task ${isolatedTaskId}`,
+          status: "todo",
+          priority: "normal",
+          createdBySource: "user",
+          createdByUserId: ownerId,
+          threadId: isolatedThreadId,
+        })
+
+        const now = new Date()
+        // Foreign workspaceId rejected by composite foreign key
+        await expect(
+          db.insert(taskRequestModel).values({
+            id: createId(),
+            workspaceId,
+            taskId: isolatedTaskId,
+            kind: "review",
+            phase: "waiting",
+            requesterUserId: member1Id,
+            reviewerUserId: ownerId,
+            revision: 1,
+            waitingSince: now,
+            elapsedMs: 0,
+            warningAt: new Date(now.getTime() + 60_000),
+            respondBy: new Date(now.getTime() + 120_000),
+            calendarSnapshot,
+            resolvedAt: null,
+            outcome: null,
+          }),
+        ).rejects.toThrow()
+
+        // Valid insert with matching workspaceId succeeds
+        await db.insert(taskRequestModel).values({
+          id: isolatedReqId,
+          workspaceId: isolatedWorkspaceId,
+          taskId: isolatedTaskId,
+          kind: "review",
+          phase: "waiting",
+          requesterUserId: member1Id,
+          reviewerUserId: ownerId,
+          revision: 1,
+          waitingSince: now,
+          elapsedMs: 0,
+          warningAt: new Date(now.getTime() + 60_000),
+          respondBy: new Date(now.getTime() + 120_000),
+          calendarSnapshot,
+          resolvedAt: null,
+          outcome: null,
+        })
+
+        // Cascade delete isolated workspace
+        await db
+          .delete(workspaceModel)
+          .where(eq(workspaceModel.id, isolatedWorkspaceId))
+
+        const remainingTasks = await db
+          .select()
+          .from(taskModel)
+          .where(eq(taskModel.id, isolatedTaskId))
+        expect(remainingTasks).toHaveLength(0)
+
+        const remainingRequests = await db
+          .select()
+          .from(taskRequestModel)
+          .where(eq(taskRequestModel.id, isolatedReqId))
+        expect(remainingRequests).toHaveLength(0)
+      } finally {
+        await db
+          .delete(workspaceModel)
+          .where(eq(workspaceModel.id, isolatedWorkspaceId))
+      }
     })
   },
 )
