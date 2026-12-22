@@ -19,6 +19,7 @@ import {
   type TaskTargetInsert,
   type TaskWithRelations,
   taskRepository,
+  taskRequestRepository,
 } from "@chatbotx.io/database/repositories"
 import { BaseService } from "../base.service"
 import type { ContactAccessScope } from "../contact/service"
@@ -239,18 +240,22 @@ class TaskService extends BaseService {
     })
   }
 
-  async get(input: {
-    workspaceId: string
-    id: string
-    accessScope?: TaskAccessScope
-    viewerUserId?: string
-  }): Promise<TaskView> {
-    const task = await this.findOrFail(input)
+  async get(
+    input: {
+      workspaceId: string
+      id: string
+      accessScope?: TaskAccessScope
+      viewerUserId?: string
+    },
+    tx?: DatabaseClient,
+  ): Promise<TaskView> {
+    const task = await this.findOrFail(input, tx)
     const [view] = await this.toViews(
       input.workspaceId,
       [task],
       input.accessScope,
       input.viewerUserId,
+      tx,
     )
     return view
   }
@@ -391,6 +396,29 @@ class TaskService extends BaseService {
       if (input.patch.assignee) {
         await this.assertAssignable(workspaceId, input.patch.assignee, tx)
       }
+      const closing =
+        input.patch.status === "done" || input.patch.status === "canceled"
+      if (
+        closing &&
+        task.requiresReview &&
+        task.status !== input.patch.status
+      ) {
+        throw new ChatbotXException(
+          "Task requires an accepted review",
+          "CONFLICT",
+          409,
+        )
+      }
+      if (
+        closing &&
+        (await taskRequestRepository.lockActive(tx, workspaceId, id))
+      ) {
+        throw new ChatbotXException(
+          "Resolve the active task request first",
+          "CONFLICT",
+          409,
+        )
+      }
       const result =
         input.patch.status === "done" &&
         (actor.kind === "user" || options.result !== undefined)
@@ -494,7 +522,8 @@ class TaskService extends BaseService {
       if (
         original?.kind !== "system" ||
         original.deletedAt ||
-        event?.type !== "result"
+        event?.type !== "result" ||
+        event.requestId
       ) {
         throw notFoundException("Task result not found")
       }

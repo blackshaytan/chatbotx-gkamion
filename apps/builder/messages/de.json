@@ -9427,6 +9427,18 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "requests": {
+        "title": "Anfrage",
+        "review": "Zur Prüfung eingereicht",
+        "decision": "Entscheidung angefordert",
+        "claim": "Anfrage übernommen",
+        "clarify": "Rückfrage gestellt",
+        "supplement": "Rückfrage beantwortet",
+        "approved": "Vorschlag genehmigt",
+        "declined": "Vorschlag abgelehnt",
+        "accepted": "Ergebnis akzeptiert",
+        "rework": "Zur Überarbeitung zurückgegeben"
+      },
       "system": {
         "created": "Task created",
         "result": "Aufgabenergebnis",

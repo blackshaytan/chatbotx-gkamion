@@ -9440,6 +9440,18 @@
         "maxFiles": "You can attach up to 10 files.",
         "fileTooLarge": "Each file must be 25 MB or smaller."
       },
+      "requests": {
+        "title": "Request",
+        "review": "Submitted for review",
+        "decision": "Decision requested",
+        "claim": "Request claimed",
+        "clarify": "Clarification requested",
+        "supplement": "Clarification provided",
+        "approved": "Proposal approved",
+        "declined": "Proposal declined",
+        "accepted": "Result accepted",
+        "rework": "Returned for rework"
+      },
       "system": {
         "created": "Task created",
         "result": "Task result",

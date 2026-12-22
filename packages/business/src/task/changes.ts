@@ -55,7 +55,10 @@ export const assertRemindBeforeDue = (
 export const normalizeResult = (text: string): string | null =>
   text.trim() || null
 
-export const requireTaskText = (field: "result" | "reason", value?: string) => {
+export const requireTaskText = (
+  field: "result" | "reason" | "text",
+  value?: string,
+) => {
   const text = normalizeResult(value ?? "")
   if (!text || text.length > TASK_LIMITS.maxCommentLength) {
     throw validationException(

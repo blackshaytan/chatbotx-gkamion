@@ -9427,6 +9427,18 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "requests": {
+        "title": "Pyyntö",
+        "review": "Lähetetty tarkistettavaksi",
+        "decision": "Päätöstä pyydetty",
+        "claim": "Pyyntö otettu käsittelyyn",
+        "clarify": "Tarkennusta pyydetty",
+        "supplement": "Tarkennus annettu",
+        "approved": "Ehdotus hyväksytty",
+        "declined": "Ehdotus hylätty",
+        "accepted": "Tulos hyväksytty",
+        "rework": "Palautettu korjattavaksi"
+      },
       "system": {
         "created": "Task created",
         "result": "Tehtävän tulos",

@@ -23,6 +23,7 @@ import { PUBLIC_LIST_MAX_PER_PAGE } from "@/lib/public-api/list"
 import { useInvalidateTasks } from "../hooks/use-invalidate-tasks"
 import { extractApiErrorMessage } from "../lib/extract-api-error-message"
 import type { SessionTask } from "../lib/task-actions"
+import { CommentAttachments } from "./comment-attachments"
 import { CommentComposer } from "./comment-composer"
 import { CommentItem } from "./comment-item"
 import { TaskCompleteDialog } from "./task-complete-dialog"
@@ -48,6 +49,7 @@ const priorityLabelKeyByPriority = {
 
 const systemEventKeyByType = {
   created: "feed.system.created",
+  request: "feed.requests.title",
   status: "feed.system.status",
   result: "feed.system.result",
   due: "feed.system.due",
@@ -127,6 +129,19 @@ export const TaskFeed = ({ task, workspaceId }: TaskFeedProps) => {
       : value
   }
 
+  const eventLabel = (event: TaskSystemEvent) => {
+    if (event.requestAction) {
+      return t(`feed.requests.${event.requestAction}`)
+    }
+    if (event.correctionOf) {
+      return t("workflow.correction")
+    }
+    return t(systemEventKeyByType[event.type], {
+      from: resolveEventValue(event.from),
+      to: resolveEventValue(event.to),
+    })
+  }
+
   useEffect(() => {
     if (
       !latestCommentId ||
@@ -181,18 +196,16 @@ export const TaskFeed = ({ task, workspaceId }: TaskFeedProps) => {
                   {item.kind === "system" && event ? (
                     <div className="space-y-1 text-sm">
                       <p className="text-muted-foreground">
-                        {event.correctionOf
-                          ? t("workflow.correction")
-                          : t(systemEventKeyByType[event.type], {
-                              from: resolveEventValue(event.from),
-                              to: resolveEventValue(event.to),
-                            })}
+                        {eventLabel(event)}
                       </p>
-                      {item.text ? (
+                      {item.text || event.requestAction ? (
                         <>
-                          <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-                            {item.text}
-                          </p>
+                          {item.text && (
+                            <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                              {item.text}
+                            </p>
+                          )}
+                          <CommentAttachments attachments={item.attachments} />
                           <p className="text-muted-foreground text-xs">
                             {author} ·{" "}
                             {formatter.dateTime(item.createdAt, {
@@ -202,6 +215,7 @@ export const TaskFeed = ({ task, workspaceId }: TaskFeedProps) => {
                           </p>
                           {task.canModify &&
                             event.type === "result" &&
+                            !event.requestId &&
                             item.authorUserId === session?.user.id && (
                               <Button
                                 className="h-auto p-0"

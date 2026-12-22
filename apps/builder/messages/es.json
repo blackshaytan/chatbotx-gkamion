@@ -9427,6 +9427,18 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "requests": {
+        "title": "Solicitud",
+        "review": "Enviado a revisión",
+        "decision": "Decisión solicitada",
+        "claim": "Solicitud asumida",
+        "clarify": "Aclaración solicitada",
+        "supplement": "Aclaración enviada",
+        "approved": "Propuesta aprobada",
+        "declined": "Propuesta rechazada",
+        "accepted": "Resultado aceptado",
+        "rework": "Devuelto para corrección"
+      },
       "system": {
         "created": "Task created",
         "result": "Resultado de la tarea",

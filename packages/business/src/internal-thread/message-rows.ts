@@ -43,7 +43,8 @@ export const systemMessageRow = (input: {
   mentions: EMPTY_INTERNAL_MESSAGE_MENTIONS,
   attachments: [],
   systemEvent:
-    input.byTokenId && input.event.type === "result"
+    input.byTokenId &&
+    (input.event.type === "result" || input.event.type === "request")
       ? { ...input.event, byTokenId: input.byTokenId }
       : input.event,
 })

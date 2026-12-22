@@ -6,6 +6,7 @@ import {
   taskCreatedBySources,
   taskDueFilters,
   taskPriorities,
+  taskRequestActions,
   taskStatuses,
   taskStatusValues,
   taskSystemEventTypes,
@@ -285,6 +286,9 @@ export const taskWatcherPublicRequest = taskIdPathParam.extend({
 
 const taskSystemEventResource = z.object({
   type: taskSystemEventTypes,
+  requestId: zodBigintAsString().optional(),
+  revision: z.number().int().positive().optional(),
+  requestAction: taskRequestActions.optional(),
   from: z.string().nullable(),
   to: z
     .string()

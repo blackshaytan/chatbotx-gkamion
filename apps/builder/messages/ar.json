@@ -9427,6 +9427,18 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "requests": {
+        "title": "طلب",
+        "review": "تم الإرسال للمراجعة",
+        "decision": "طُلب اتخاذ قرار",
+        "claim": "تم تولي الطلب",
+        "clarify": "طُلب توضيح",
+        "supplement": "تم تقديم التوضيح",
+        "approved": "تمت الموافقة على الاقتراح",
+        "declined": "رُفض الاقتراح",
+        "accepted": "تم قبول النتيجة",
+        "rework": "أُعيد للتعديل"
+      },
       "system": {
         "created": "Task created",
         "result": "نتيجة المهمة",

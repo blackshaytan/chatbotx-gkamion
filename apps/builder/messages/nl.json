@@ -9427,6 +9427,18 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "requests": {
+        "title": "Verzoek",
+        "review": "Ter controle ingediend",
+        "decision": "Besluit gevraagd",
+        "claim": "Verzoek opgepakt",
+        "clarify": "Toelichting gevraagd",
+        "supplement": "Toelichting gegeven",
+        "approved": "Voorstel goedgekeurd",
+        "declined": "Voorstel afgewezen",
+        "accepted": "Resultaat geaccepteerd",
+        "rework": "Teruggestuurd voor aanpassing"
+      },
       "system": {
         "created": "Task created",
         "result": "Taakresultaat",
