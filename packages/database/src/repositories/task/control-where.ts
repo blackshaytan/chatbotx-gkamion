@@ -172,7 +172,7 @@ export const applyTaskControlWhere = (
   if (!clauses.length) {
     return
   }
-  const existing = where.AND
+  const existing = where.AND as TaskWhere | TaskWhere[] | undefined
   let prior: TaskWhere[] = []
   if (Array.isArray(existing)) {
     prior = existing
