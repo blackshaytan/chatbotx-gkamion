@@ -37,6 +37,10 @@ const FAILED_RUN_STATUSES = new Set(["failed", "cancelled", "interrupted"])
 export const readOutputText = (value: unknown): string =>
   typeof value === "string" ? value.trim() : ""
 
+const isBudgetExhausted = (reason: unknown): boolean =>
+  typeof reason === "string" &&
+  (reason.startsWith("max_iterations") || reason.startsWith("budget_exhausted"))
+
 export const applyRunEvent = async (
   port: RunEventPort,
   event: HermesSseEvent,
@@ -71,6 +75,13 @@ export const applyRunEvent = async (
     await port.complete(readOutputText(event.data.output))
     return true
   }
+  if (type === "run.failed") {
+    const output = readOutputText(event.data.output)
+    if (output && isBudgetExhausted(event.data.turn_exit_reason)) {
+      await port.complete(output)
+      return true
+    }
+  }
   if (FAILED_RUN_EVENTS.has(type)) {
     await port.fail(
       new Error(readOutputText(event.data.error) || `Hermes ${type}`),
@@ -87,11 +98,23 @@ export const applyRunEvent = async (
 
 export const settleRunStatus = async (
   port: Pick<RunEventPort, "complete" | "fail" | "stop">,
-  run: { status: string; output?: unknown; error?: string | null },
+  run: {
+    status: string
+    output?: unknown
+    error?: string | null
+    turn_exit_reason?: unknown
+  },
 ): Promise<boolean> => {
   if (run.status === "completed") {
     await port.complete(readOutputText(run.output))
     return true
+  }
+  if (run.status === "failed") {
+    const output = readOutputText(run.output)
+    if (output && isBudgetExhausted(run.turn_exit_reason)) {
+      await port.complete(output)
+      return true
+    }
   }
   if (FAILED_RUN_STATUSES.has(run.status)) {
     await port.fail(new Error(run.error ?? `Hermes run ${run.status}`))

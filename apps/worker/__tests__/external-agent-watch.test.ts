@@ -576,6 +576,70 @@ describe("processExternalAgentWatch", () => {
     expect(mocks.enqueueExternalAgentWatch).not.toHaveBeenCalled()
   })
 
+  test("a budget-failed run settled from GET sends the final text without handover", async () => {
+    streamEvents([], { closed: false, notFound: true })
+    mocks.getRun.mockResolvedValue({
+      status: "failed",
+      output: "Готовый ответ по VIN",
+      error: null,
+      turn_exit_reason: "max_iterations_reached(60/60)",
+    })
+
+    await run()
+
+    expect(sentTexts()).toEqual(["Готовый ответ по VIN"])
+    expect(mocks.failToHuman).not.toHaveBeenCalled()
+    expect(patchedValues()).toContainEqual(
+      expect.objectContaining({
+        runId: null,
+        failureCount: 0,
+        lastError: null,
+      }),
+    )
+    expect(mocks.enqueueExternalAgentWatch).not.toHaveBeenCalled()
+  })
+
+  test("a non-budget failed run settled from GET hands over to a human", async () => {
+    streamEvents([], { closed: false, notFound: true })
+    mocks.getRun.mockResolvedValue({
+      status: "failed",
+      output: "Готовый ответ по VIN",
+      error: null,
+      turn_exit_reason: "timeout",
+    })
+
+    await run()
+
+    expect(mocks.chatQueueAdd).not.toHaveBeenCalled()
+    expect(mocks.failToHuman).toHaveBeenCalledWith(
+      expect.objectContaining({ event: "unavailable" }),
+    )
+    expect(patchedValues()).toContainEqual(
+      expect.objectContaining({ runId: null, failureCount: 1 }),
+    )
+    expect(mocks.enqueueExternalAgentWatch).not.toHaveBeenCalled()
+  })
+
+  test("a failed run settled from GET without turn_exit_reason hands over to a human", async () => {
+    streamEvents([], { closed: true, notFound: false })
+    mocks.getRun.mockResolvedValue({
+      status: "failed",
+      output: "Готовый ответ по VIN",
+      error: null,
+    })
+
+    await run()
+
+    expect(mocks.chatQueueAdd).not.toHaveBeenCalled()
+    expect(mocks.failToHuman).toHaveBeenCalledWith(
+      expect.objectContaining({ event: "unavailable" }),
+    )
+    expect(patchedValues()).toContainEqual(
+      expect.objectContaining({ runId: null, failureCount: 1 }),
+    )
+    expect(mocks.enqueueExternalAgentWatch).not.toHaveBeenCalled()
+  })
+
   test("a closed stream for a running run is watched again after 5 s", async () => {
     streamEvents([], { closed: true, notFound: false })
 

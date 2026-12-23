@@ -47,6 +47,7 @@ export type HermesRun = {
   status: string
   output: string | null
   error: string | null
+  turn_exit_reason: string | null
 }
 
 export type HermesReadEventsInput = {
@@ -213,6 +214,7 @@ export const createHermesClient = ({
       status: readStringOrNull(body.status) ?? "unknown",
       output: readStringOrNull(body.output),
       error: readStringOrNull(body.error),
+      turn_exit_reason: readStringOrNull(body.turn_exit_reason),
     }
   }
 
