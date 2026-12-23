@@ -365,7 +365,9 @@ describe("external agent public API", () => {
   })
 
   test("requestCallback is refused to a read_only token", async () => {
-    findWorkspaceByTokenHash.mockResolvedValue(authResult(["inbox"], "read_only"))
+    findWorkspaceByTokenHash.mockResolvedValue(
+      authResult(["inbox"], "read_only"),
+    )
 
     await expect(
       call(

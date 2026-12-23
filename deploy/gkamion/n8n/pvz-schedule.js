@@ -32,7 +32,9 @@ const moscowDateKey = (date) => {
 const moscowAt = (dateKey, hm) => {
   const [year, month, day] = dateKey.split("-").map(Number)
   const [hour, minute] = String(hm).split(":").map(Number)
-  return new Date(Date.UTC(year, month - 1, day, hour, minute, 0) - MOSCOW_OFFSET_MS)
+  return new Date(
+    Date.UTC(year, month - 1, day, hour, minute, 0) - MOSCOW_OFFSET_MS,
+  )
 }
 
 const addMoscowDays = (dateKey, days) => {
@@ -40,8 +42,10 @@ const addMoscowDays = (dateKey, days) => {
   return moscowDateKey(new Date(start.getTime() + days * 24 * 60 * 60 * 1000))
 }
 
+const HM_RE = /^(\d{1,2}):(\d{2})$/
+
 const parseHm = (value) => {
-  const match = String(value || "").match(/^(\d{1,2}):(\d{2})$/)
+  const match = String(value || "").match(HM_RE)
   if (!match) {
     return null
   }
@@ -69,7 +73,8 @@ const indexSchedule = (rows, pvzId = DEFAULT_PVZ_ID) => {
     const closed = truthyClosed(row.closed)
     const openFrom = parseHm(row.open_from)
     const openUntil = parseHm(row.open_until)
-    const window = closed || !openFrom || !openUntil ? null : [openFrom, openUntil]
+    const window =
+      closed || !openFrom || !openUntil ? null : [openFrom, openUntil]
     if (date) {
       special.set(date, window)
       continue
@@ -135,7 +140,10 @@ const nextCallWindow = (index, now) => {
       const start = moscowAt(dateKey, window[0])
       const end = moscowAt(dateKey, window[1])
       const candidate = cursor > start ? cursor : start
-      if (candidate < end && end.getTime() - candidate.getTime() >= MIN_REMAINING_MS) {
+      if (
+        candidate < end &&
+        end.getTime() - candidate.getTime() >= MIN_REMAINING_MS
+      ) {
         return {
           openNow: isOpenAt(index, requestedAt),
           callFrom: candidate,
@@ -155,22 +163,82 @@ const toIsoMoscow = (date) => {
 }
 
 const DEFAULT_SCHEDULE_ROWS = [
-  { pvz_id: "konkovo", weekday: 1, closed: false, open_from: "10:00", open_until: "19:00" },
-  { pvz_id: "konkovo", weekday: 2, closed: false, open_from: "10:00", open_until: "19:00" },
-  { pvz_id: "konkovo", weekday: 3, closed: false, open_from: "10:00", open_until: "19:00" },
-  { pvz_id: "konkovo", weekday: 4, closed: false, open_from: "10:00", open_until: "19:00" },
-  { pvz_id: "konkovo", weekday: 5, closed: false, open_from: "10:00", open_until: "19:00" },
-  { pvz_id: "konkovo", weekday: 6, closed: false, open_from: "12:00", open_until: "16:00" },
-  { pvz_id: "konkovo", weekday: 0, closed: true, open_from: "", open_until: "" },
+  {
+    pvz_id: "konkovo",
+    weekday: 1,
+    closed: false,
+    open_from: "10:00",
+    open_until: "19:00",
+  },
+  {
+    pvz_id: "konkovo",
+    weekday: 2,
+    closed: false,
+    open_from: "10:00",
+    open_until: "19:00",
+  },
+  {
+    pvz_id: "konkovo",
+    weekday: 3,
+    closed: false,
+    open_from: "10:00",
+    open_until: "19:00",
+  },
+  {
+    pvz_id: "konkovo",
+    weekday: 4,
+    closed: false,
+    open_from: "10:00",
+    open_until: "19:00",
+  },
+  {
+    pvz_id: "konkovo",
+    weekday: 5,
+    closed: false,
+    open_from: "10:00",
+    open_until: "19:00",
+  },
+  {
+    pvz_id: "konkovo",
+    weekday: 6,
+    closed: false,
+    open_from: "12:00",
+    open_until: "16:00",
+  },
+  {
+    pvz_id: "konkovo",
+    weekday: 0,
+    closed: true,
+    open_from: "",
+    open_until: "",
+  },
   { pvz_id: "konkovo", date: "2026-12-31", closed: true },
   { pvz_id: "konkovo", date: "2027-01-01", closed: true },
   { pvz_id: "konkovo", date: "2027-01-02", closed: true },
   { pvz_id: "konkovo", date: "2027-01-03", closed: true },
   { pvz_id: "konkovo", date: "2027-01-04", closed: true },
-  { pvz_id: "konkovo", date: "2027-01-05", closed: false, open_from: "12:00", open_until: "16:00" },
-  { pvz_id: "konkovo", date: "2027-01-06", closed: false, open_from: "12:00", open_until: "16:00" },
+  {
+    pvz_id: "konkovo",
+    date: "2027-01-05",
+    closed: false,
+    open_from: "12:00",
+    open_until: "16:00",
+  },
+  {
+    pvz_id: "konkovo",
+    date: "2027-01-06",
+    closed: false,
+    open_from: "12:00",
+    open_until: "16:00",
+  },
   { pvz_id: "konkovo", date: "2027-01-07", closed: true },
-  { pvz_id: "konkovo", date: "2027-01-08", closed: false, open_from: "12:00", open_until: "16:00" },
+  {
+    pvz_id: "konkovo",
+    date: "2027-01-08",
+    closed: false,
+    open_from: "12:00",
+    open_until: "16:00",
+  },
   { pvz_id: "konkovo", date: "2027-01-09", closed: true },
   { pvz_id: "konkovo", date: "2027-01-10", closed: true },
 ]

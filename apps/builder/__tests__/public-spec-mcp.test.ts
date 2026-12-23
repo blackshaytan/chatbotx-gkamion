@@ -65,10 +65,10 @@ function isWorkspaceTokenOperation(operation: McpSpecOperation): boolean {
 // deliberate cap, not a tuned performance number. Bump only alongside an
 // explicit decision to add a tool to the default set (see the plan's P0.2
 // table), never as a side effect of an unrelated change.
-// 52 includes the three default external CRM tools: syncCustomer, getCustomer,
-// getOrderHistory, plus the manager callback operation. recordOrderEvent stays
-// off the default set.
-const MAX_DEFAULT_VISIBLE_OPERATIONS = 52
+// 53 includes the three default external CRM tools: syncCustomer, getCustomer,
+// getOrderHistory, conversations.replyChannels, plus the manager callback
+// operation. recordOrderEvent stays off the default set.
+const MAX_DEFAULT_VISIBLE_OPERATIONS = 53
 
 const MCP_SERVER_ROOT = join(import.meta.dirname, "..", "..", "mcp-server")
 const MCP_README_PATH = join(MCP_SERVER_ROOT, "README.md")

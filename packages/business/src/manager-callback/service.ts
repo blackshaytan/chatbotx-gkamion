@@ -1,8 +1,8 @@
 import { getSafeSinceTime } from "@chatbotx.io/database/repositories"
 import { distributedLock, distributedStore } from "@chatbotx.io/redis"
 import { createId } from "@chatbotx.io/utils"
-import { contactNoteService } from "../contact-note/service"
 import { contactService } from "../contact/service"
+import { contactNoteService } from "../contact-note/service"
 import { conversationService } from "../conversation/service"
 import { notFoundException } from "../errors"
 import { logger } from "../logger"
@@ -16,8 +16,8 @@ import {
 } from "./briefing"
 import {
   ManagerCallbackQueueError,
-  postManagerCallbackRequest,
   type ManagerCallbackQueueWindow,
+  postManagerCallbackRequest,
 } from "./client"
 import {
   MANAGER_CALLBACK_DAILY_NEW_LIMIT,

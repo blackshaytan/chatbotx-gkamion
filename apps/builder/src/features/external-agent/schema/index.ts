@@ -280,4 +280,3 @@ export const managerCallbackOutputSchema = z.object({
       "Ready client-facing sentence with the day and hours of the callback. Repeat it unchanged. Null when the request was not queued.",
     ),
 })
-

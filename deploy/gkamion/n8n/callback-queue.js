@@ -16,15 +16,22 @@ const parseTime = (value) => {
 }
 
 const importanceRank = (value) => {
-  if (value === "urgent") return 0
-  if (value === "high") return 1
+  if (value === "urgent") {
+    return 0
+  }
+  if (value === "high") {
+    return 1
+  }
   return 2
 }
 
 const sortQueue = (rows) =>
   [...rows].sort((left, right) => {
-    const rank = importanceRank(left.importance) - importanceRank(right.importance)
-    if (rank !== 0) return rank
+    const rank =
+      importanceRank(left.importance) - importanceRank(right.importance)
+    if (rank !== 0) {
+      return rank
+    }
     return String(left.event_datetime || "").localeCompare(
       String(right.event_datetime || ""),
     )
@@ -66,14 +73,20 @@ const acceptChatRequest = ({
   if (current) {
     const patch =
       current.status === "pending"
-        ? { briefing, importance, conversation_id: conversationId, contact_id: contactId }
+        ? {
+            briefing,
+            importance,
+            conversation_id: conversationId,
+            contact_id: contactId,
+          }
         : {}
     return {
       httpStatus: 200,
       body: {
         status: "alreadyQueued",
         openNow: window.openNow,
-        callFrom: current.callback_not_before || current.call_from || window.callFrom,
+        callFrom:
+          current.callback_not_before || current.call_from || window.callFrom,
         callUntil: current.call_until || window.callUntil,
       },
       update: { ...current, ...patch },
@@ -160,7 +173,9 @@ const reportManagerAnswered = (report) =>
 
 const verifyCall = (row, report, now, nextWindow) => {
   if (reportTalked(report)) {
-    const answered = (report.employees || []).find((employee) => employee.is_answered)
+    const answered = (report.employees || []).find(
+      (employee) => employee.is_answered,
+    )
     return {
       ...row,
       status: "done",
@@ -176,18 +191,16 @@ const verifyCall = (row, report, now, nextWindow) => {
   const retryAt = new Date(now.getTime() + delay)
   const notBefore =
     nextWindow && retryAt < nextWindow.callFrom ? nextWindow.callFrom : retryAt
-  const callUntil =
-    nextWindow && nextWindow.callUntil
-      ? nextWindow.callUntil
-      : row.call_until
+  const callUntil = nextWindow?.callUntil
+    ? nextWindow.callUntil
+    : row.call_until
   return {
     ...row,
     status: "pending",
     last_error: managerMissed ? "manager_no_answer" : "client_no_answer",
     next_attempt_at: notBefore.toISOString(),
     callback_not_before: notBefore.toISOString(),
-    call_until:
-      callUntil instanceof Date ? callUntil.toISOString() : callUntil,
+    call_until: callUntil instanceof Date ? callUntil.toISOString() : callUntil,
   }
 }
 
@@ -207,7 +220,9 @@ const inspectCalling = (row, now) => {
 
 const isExpired = (row, now, workingDaysBetween) => {
   const created = parseTime(row.event_datetime)
-  if (!created) return false
+  if (!created) {
+    return false
+  }
   return workingDaysBetween(created, now) > TWO_WORKING_DAYS
 }
 

@@ -102,7 +102,7 @@ export const externalAgentPublicRouter = {
     .route({
       method: "POST",
       path: "/v1/conversations/{conversationId}/manager-callback",
-      summary: "Queue a manager callback for a conversation",
+      summary: "Queue manager callback for conversation",
       description:
         "Called by the external agent when the client asks to be called back. Queues a live manager call: the manager is dialled first, hears a briefing built from `purpose`, `clientTone`, `importance` and `advice`, then the client is dialled. The bot stays in the conversation. `phone` is optional and must be the contact card number or a number from an incoming message in this conversation. Repeat `clientMessage` to the client unchanged; do not invent a call time. Conversation ids come from `conversations.list`, or from the run context the platform sent to the agent.",
       tags: ["External Agent"],

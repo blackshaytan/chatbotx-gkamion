@@ -5,7 +5,7 @@ const PHONE_CANDIDATE_RE = /(?:\+?\d[\d\s().-]{8,}\d)/g
 /** Russian E.164 (`+7…`) or null. Kazakhstan `+7` numbers are rejected. */
 export const normalizeRussianPhone = (raw: string): string | null => {
   const parsed = parsePhoneNumberFromString(raw, "RU")
-  if (!parsed || parsed.country !== "RU" || !parsed.number) {
+  if (parsed?.country !== "RU" || !parsed.number) {
     return null
   }
   return parsed.number

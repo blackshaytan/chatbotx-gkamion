@@ -88,7 +88,10 @@ export const buildManagerCallbackBriefing = (input: {
     input.purpose,
     MANAGER_CALLBACK_PURPOSE_MAX,
   )
-  const advice = sanitizeBriefingField(input.advice, MANAGER_CALLBACK_ADVICE_MAX)
+  const advice = sanitizeBriefingField(
+    input.advice,
+    MANAGER_CALLBACK_ADVICE_MAX,
+  )
   return `Обратный звонок из чата. Вопрос: ${purpose}. ${TONE_SPEECH[input.clientTone]}. Важность ${IMPORTANCE_SPEECH[input.importance]}. Совет: ${advice}.`
 }
 

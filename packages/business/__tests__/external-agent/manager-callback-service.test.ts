@@ -53,7 +53,9 @@ vi.mock("../../src/contact-note/service", () => ({
 }))
 
 vi.mock("../../src/manager-callback/client", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/manager-callback/client")>()),
+  ...(await importOriginal<
+    typeof import("../../src/manager-callback/client")
+  >()),
   postManagerCallbackRequest: mocks.postQueue,
 }))
 
@@ -225,7 +227,9 @@ describe("managerCallbackService.request", () => {
   })
 
   test("returns unavailable when n8n omits the call window", async () => {
-    mocks.postQueue.mockRejectedValue(new Error("Queue response has no call window"))
+    mocks.postQueue.mockRejectedValue(
+      new Error("Queue response has no call window"),
+    )
     await expect(managerCallbackService.request(INPUT)).resolves.toMatchObject({
       status: "unavailable",
     })
@@ -241,7 +245,9 @@ describe("managerCallbackService.request", () => {
 
   test("refuses a fourth new request for the same contact in one day", async () => {
     mocks.storeGetNumber.mockResolvedValue(3)
-    mocks.postQueue.mockRejectedValue(new Error("Queue responded with status 429"))
+    mocks.postQueue.mockRejectedValue(
+      new Error("Queue responded with status 429"),
+    )
     await expect(managerCallbackService.request(INPUT)).resolves.toMatchObject({
       status: "unavailable",
     })
@@ -258,7 +264,9 @@ describe("managerCallbackService.request", () => {
   test("does not treat a stored request id as permission for a fourth new call", async () => {
     mocks.storeGet.mockResolvedValue("req-stored")
     mocks.storeGetNumber.mockResolvedValue(3)
-    mocks.postQueue.mockRejectedValue(new Error("Queue responded with status 429"))
+    mocks.postQueue.mockRejectedValue(
+      new Error("Queue responded with status 429"),
+    )
     await expect(managerCallbackService.request(INPUT)).resolves.toMatchObject({
       status: "unavailable",
     })
