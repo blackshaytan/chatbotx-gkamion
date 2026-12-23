@@ -1,11 +1,14 @@
 import { sql } from "drizzle-orm"
 import {
+  bigint,
+  boolean,
   check,
   index,
   pgEnum,
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
 } from "drizzle-orm/pg-core"
 import {
@@ -46,6 +49,11 @@ export const taskModel = pgTable(
     description: text(),
     status: taskStatus().notNull().default("todo"),
     priority: taskPriority().notNull().default("normal"),
+    requiresReview: boolean().notNull().default(false),
+    executionOverdueMs: bigint({ mode: "number" }).notNull().default(0),
+    executionAccountedAt: timestamp(timestampConfig),
+    executionHistoryIncomplete: boolean().notNull().default(true),
+    needsNewDue: boolean().notNull().default(false),
     dueAt: timestamp(timestampConfig),
     remindAt: timestamp(timestampConfig),
     assigneeUserId: bigintAsString().references(() => userModel.id, {
@@ -74,6 +82,7 @@ export const taskModel = pgTable(
   },
   (table) => [
     uniqueIndex("Task_threadId_key").on(table.threadId),
+    unique("Task_workspace_id_key").on(table.workspaceId, table.id),
     index("Task_workspaceId_assigneeUserId_status_idx").on(
       table.workspaceId,
       table.assigneeUserId,

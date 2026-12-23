@@ -46,15 +46,59 @@ export const internalMessageKindValues = ["comment", "system"] as const
 export const internalMessageKinds = z.enum(internalMessageKindValues)
 export type InternalMessageKind = z.infer<typeof internalMessageKinds>
 
-export const taskDueFilters = z.enum(["overdue", "today", "week", "none"])
+export const taskDueFilters = z.enum([
+  "overdue",
+  "today",
+  "tomorrow",
+  "week",
+  "none",
+])
 export type TaskDueFilter = z.infer<typeof taskDueFilters>
+
+export const taskBuckets = taskDueFilters.exclude(["week"])
+export type TaskBucket = z.infer<typeof taskBuckets>
+
+export const isValidTaskBucketFilter = (input: {
+  bucket?: TaskBucket
+  due?: TaskDueFilter
+  status?: TaskStatus | "open"
+}) =>
+  !input.bucket ||
+  (!input.due &&
+    (!input.status ||
+      input.status === "open" ||
+      OPEN_TASK_STATUSES.some((status) => status === input.status)))
 
 export const taskSystemEventTypes = z.enum([
   "created",
+  "control",
+  "request",
   "status",
+  "result",
   "due",
   "assignee",
   "priority",
+])
+
+export const taskRequestActions = z.enum([
+  "review",
+  "decision",
+  "claim",
+  "clarify",
+  "supplement",
+  "approved",
+  "declined",
+  "accepted",
+  "rework",
+  "redirect",
+  "needsReviewer",
+])
+
+export const taskControlActions = z.enum([
+  "enabled",
+  "disabled",
+  "explain",
+  "reopen",
 ])
 
 /** `from`/`to` are status/priority values, ISO dates, or `user:<id>` / `team:<id>`. */
@@ -63,10 +107,16 @@ export type TaskSystemEvent = {
   from: string | null
   to: string | null
   byUserId: string | null
+  correctionOf?: string
+  requestId?: string
+  revision?: number
+  requestAction?: z.infer<typeof taskRequestActions>
+  controlAction?: z.infer<typeof taskControlActions>
+  execution?: { assignee: string | null; overdueMs: number }
 }
 
 export type InternalSystemEvent =
-  | TaskSystemEvent
+  | (TaskSystemEvent & { byTokenId?: string })
   | { type: "assistantFailed"; reason: "unavailable" | "timeout" }
 
 export type InternalMessageMentions = { userIds: string[]; teamIds: string[] }

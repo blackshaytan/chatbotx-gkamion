@@ -49,6 +49,8 @@ describe("taskDueScan", () => {
     mocks.processDueTaskNotifications.mockResolvedValue({
       reminders: 0,
       overdue: 0,
+      requestOverdue: 0,
+      delivered: 0,
     })
   })
 
@@ -64,6 +66,8 @@ describe("taskDueScan", () => {
     mocks.processDueTaskNotifications.mockResolvedValueOnce({
       reminders: 3,
       overdue: 1,
+      requestOverdue: 2,
+      delivered: 4,
     })
 
     await taskDueScan()
@@ -76,7 +80,7 @@ describe("taskDueScan", () => {
       }),
     )
     expect(mocks.loggerInfo).toHaveBeenCalledWith(
-      { reminders: 3, overdue: 1 },
+      { reminders: 3, overdue: 1, requestOverdue: 2, delivered: 4 },
       "Task due scan processed notifications",
     )
   })

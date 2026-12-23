@@ -41,6 +41,7 @@ import {
   useContactAssigneeMultiSelectOptions,
   useContactAssigneeOptions,
 } from "@/features/users/provider/user-hook"
+import { authClient } from "@/lib/auth/auth-client"
 import { orpc } from "@/lib/orpc/query"
 import { useInvalidateTasks } from "../hooks/use-invalidate-tasks"
 import { extractApiErrorMessage } from "../lib/extract-api-error-message"
@@ -51,6 +52,7 @@ import {
 } from "../lib/reminder-presets"
 import { parseTaskAssigneeValue } from "../lib/task-assignee"
 import type { taskPublicResource } from "../schema/public"
+import { TaskDeadlinePresets } from "./task-deadline-presets"
 
 type CreateTaskDialogProps = {
   workspaceId: string
@@ -128,6 +130,7 @@ export const CreateTaskDialog = ({
   const commonT = useTranslations()
   const [internalOpen, setInternalOpen] = useState(false)
   const [confirmClose, setConfirmClose] = useState(false)
+  const { data: session } = authClient.useSession()
   const isControlled = openProp !== undefined
   const open = isControlled ? openProp : internalOpen
   const wasOpenRef = useRef(false)
@@ -169,13 +172,48 @@ export const CreateTaskDialog = ({
     resolver: zodResolver(createTaskFormSchema),
   })
   const dueAt = useWatch({ control: form.control, name: "dueAt" })
+  const reminder = useWatch({ control: form.control, name: "remindAt" })
+  const previousDue = useRef<string | undefined>(undefined)
 
   useEffect(() => {
     if (open && !wasOpenRef.current) {
       form.reset(initialValues)
+      previousDue.current = undefined
     }
     wasOpenRef.current = open
   }, [form, initialValues, open])
+
+  useEffect(() => {
+    if (
+      !(open && session) ||
+      form.getValues("assignee") ||
+      form.getFieldState("assignee").isDirty
+    ) {
+      return
+    }
+    const value = `u_${session.user.id}`
+    if (
+      assigneeMultiSelectOptions.some((group) =>
+        group.options.some((option) => option.value === value),
+      )
+    ) {
+      form.setValue("assignee", value)
+    }
+  }, [assigneeMultiSelectOptions, form, open, session])
+
+  useEffect(() => {
+    const old = toDate(previousDue.current)
+    previousDue.current = dueAt
+    const oldReminder = toDate(form.getValues("remindAt"))
+    if (!(old && oldReminder)) {
+      return
+    }
+    const next = toDate(dueAt)
+    const shifted = next
+      ? new Date(next.getTime() - (old.getTime() - oldReminder.getTime()))
+      : undefined
+    form.setValue("remindAt", shifted?.toISOString(), { shouldDirty: true })
+  }, [dueAt, form])
 
   const watcherOptions = useMemo(
     () =>
@@ -282,6 +320,13 @@ export const CreateTaskDialog = ({
   }
 
   const dueDate = toDate(dueAt)
+  const reminderDate = toDate(reminder)
+  const reminderPast = Boolean(
+    reminderDate && reminderDate.getTime() <= Date.now(),
+  )
+  const reminderLate = Boolean(
+    reminderDate && dueDate && reminderDate > dueDate,
+  )
 
   return (
     <>
@@ -311,10 +356,6 @@ export const CreateTaskDialog = ({
                 </p>
               ) : null}
               <InputField label={t("fields.title")} name="title" required />
-              <TextareaField
-                label={t("fields.description")}
-                name="description"
-              />
               {descriptionHint ? (
                 <p className="text-muted-foreground text-sm">
                   {descriptionHint}
@@ -328,72 +369,111 @@ export const CreateTaskDialog = ({
                 placeholder={t("fields.assignee")}
                 required
               />
-              <MultiSelectField
-                label={t("fields.watchers")}
-                name="watcherValues"
-                options={watcherOptions}
-                placeholder={t("fields.watchers")}
-              />
               <DateTimePickerField
                 label={t("fields.dueAt")}
                 name="dueAt"
                 saveFormat="iso"
               />
-              <Button
-                onClick={handleClearDueAt}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
-                {commonT("actions.clear")}
-              </Button>
-              {dueDate ? (
-                <div className="flex flex-wrap gap-2">
-                  {REMINDER_PRESETS.map((preset) => (
-                    <Button
-                      key={preset}
-                      onClick={() => handleReminderPreset(preset)}
-                      size="sm"
-                      type="button"
-                      variant="outline"
-                    >
-                      {t(reminderLabelKeyByPreset[preset])}
-                    </Button>
-                  ))}
-                </div>
-              ) : null}
-              <DateTimePickerField
-                label={t("fields.remindAt")}
-                name="remindAt"
-                saveFormat="iso"
+              <TaskDeadlinePresets
+                onChange={(date) =>
+                  form.setValue("dueAt", date.toISOString(), {
+                    shouldDirty: true,
+                  })
+                }
               />
-              <Button
-                onClick={handleClearRemindAt}
-                size="sm"
-                type="button"
-                variant="outline"
+              {dueDate && (
+                <Button
+                  onClick={handleClearDueAt}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  {t("due.none")}
+                </Button>
+              )}
+              <details
+                className="space-y-3"
+                open={Boolean(defaultDescription || descriptionHint)}
               >
-                {commonT("actions.clear")}
-              </Button>
-              <SelectField
-                label={t("fields.priority")}
-                name="priority"
-                options={[
-                  { label: t(priorityLabelKeyByPriority.low), value: "low" },
-                  {
-                    label: t(priorityLabelKeyByPriority.normal),
-                    value: "normal",
-                  },
-                  { label: t(priorityLabelKeyByPriority.high), value: "high" },
-                  {
-                    label: t(priorityLabelKeyByPriority.urgent),
-                    value: "urgent",
-                  },
-                ]}
-                required
-              />
+                <summary className="cursor-pointer text-sm">
+                  {t("workflow.details")}
+                </summary>
+                <TextareaField
+                  label={t("fields.description")}
+                  name="description"
+                />
+                <MultiSelectField
+                  label={t("fields.watchers")}
+                  name="watcherValues"
+                  options={watcherOptions}
+                  placeholder={t("fields.watchers")}
+                />
+                {dueDate ? (
+                  <div className="flex flex-wrap gap-2">
+                    {REMINDER_PRESETS.map((preset) => (
+                      <Button
+                        key={preset}
+                        onClick={() => handleReminderPreset(preset)}
+                        size="sm"
+                        type="button"
+                        variant="outline"
+                      >
+                        {t(reminderLabelKeyByPreset[preset])}
+                      </Button>
+                    ))}
+                  </div>
+                ) : null}
+                <DateTimePickerField
+                  label={t("fields.remindAt")}
+                  name="remindAt"
+                  saveFormat="iso"
+                />
+                <Button
+                  onClick={handleClearRemindAt}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  {commonT("actions.clear")}
+                </Button>
+                <SelectField
+                  label={t("fields.priority")}
+                  name="priority"
+                  options={[
+                    { label: t(priorityLabelKeyByPriority.low), value: "low" },
+                    {
+                      label: t(priorityLabelKeyByPriority.normal),
+                      value: "normal",
+                    },
+                    {
+                      label: t(priorityLabelKeyByPriority.high),
+                      value: "high",
+                    },
+                    {
+                      label: t(priorityLabelKeyByPriority.urgent),
+                      value: "urgent",
+                    },
+                  ]}
+                  required
+                />
+              </details>
+              {reminderPast && (
+                <p className="text-destructive text-sm" role="alert">
+                  {t("workflow.reminderPast")}
+                </p>
+              )}
+              {reminderLate && (
+                <p className="text-destructive text-sm" role="alert">
+                  {t("flowStep.validation.remindAfterDue")}
+                </p>
+              )}
               <DialogFooter>
-                <Button disabled={createTaskMutation.isPending} type="submit">
+                <Button
+                  disabled={
+                    createTaskMutation.isPending || reminderLate || reminderPast
+                  }
+                  type="submit"
+                >
                   {createTaskMutation.isPending ? (
                     <Loader2Icon className="animate-spin" />
                   ) : null}

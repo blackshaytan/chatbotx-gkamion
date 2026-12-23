@@ -1,9 +1,15 @@
 import {
   internalMessageKinds,
+  isValidTaskBucketFilter,
+  requestKinds,
+  requestPhases,
   TASK_LIMITS,
+  taskBuckets,
+  taskControlActions,
   taskCreatedBySources,
   taskDueFilters,
   taskPriorities,
+  taskRequestActions,
   taskStatuses,
   taskStatusValues,
   taskSystemEventTypes,
@@ -47,6 +53,13 @@ export const taskPublicResource = z.object({
   status: taskStatuses,
   priority: taskPriorities,
   dueAt: z.date().nullable(),
+  initialDueAt: z.date().nullable().describe("First known due date."),
+  rescheduleCount: z.number().int().nonnegative(),
+  commentCount: z.number().int().nonnegative(),
+  channel: z
+    .string()
+    .nullable()
+    .describe("Channel of a visible conversation, if unambiguous."),
   remindAt: z.date().nullable(),
   assigneeUserId: z.string().nullable(),
   assigneeTeamId: z.string().nullable(),
@@ -62,6 +75,25 @@ export const taskPublicResource = z.object({
   createdAt: z.date(),
   updatedAt: z.date(),
   url: z.string().describe("Link to the task page in the web app."),
+  requiresReview: z.boolean(),
+  needsNewDue: z.boolean(),
+  request: z
+    .object({
+      id: z.string(),
+      revision: z.number().int().positive(),
+      kind: requestKinds,
+      phase: requestPhases.exclude(["resolved"]),
+      requesterUserId: z.string(),
+      reviewerUserId: z.string(),
+      respondBy: z.date().nullable(),
+      warningAt: z.date().nullable(),
+    })
+    .nullable(),
+  reviewerUserId: z.string().nullable(),
+  respondBy: z.date().nullable(),
+  risk: z.boolean(),
+  needsClarification: z.boolean(),
+  executorOverdue: z.boolean(),
 })
 
 const assigneeFields = {
@@ -125,6 +157,26 @@ export const createTaskPublicRequest = z.object({
     ),
 })
 
+const resultText = z.string().trim().min(1).max(TASK_LIMITS.maxCommentLength)
+
+export const completeTaskPublicRequest = taskIdPathParam.extend({
+  result: resultText.optional().describe("Outcome to record in the task feed."),
+})
+
+export const completeTaskSessionRequest = taskIdPathParam.extend({
+  workspaceId: zodBigintAsString(),
+  result: resultText,
+})
+
+export const correctTaskResultRequest = taskIdPathParam.extend({
+  messageId: zodBigintAsString().describe(
+    "Result event id from `tasks.comments.list`.",
+  ),
+  result: resultText.describe(
+    "Corrected outcome. The original entry is retained.",
+  ),
+})
+
 export const updateTaskPublicRequest = taskIdPathParam.extend({
   title: editableFields.title.optional(),
   description: editableFields.description,
@@ -136,10 +188,31 @@ export const updateTaskPublicRequest = taskIdPathParam.extend({
     .describe("Importance: `low`, `normal`, `high`, or `urgent`."),
   dueAt: editableFields.dueAt,
   remindAt: editableFields.remindAt,
+  reason: resultText
+    .optional()
+    .describe(
+      "Required when removing the deadline or changing an overdue deadline.",
+    ),
   ...assigneeFields,
 })
 
+export const updateTaskSessionRequest = updateTaskPublicRequest
+  .extend({ workspaceId: zodBigintAsString() })
+  .refine(({ status }) => status !== "done", {
+    path: ["status"],
+    message: "Use complete with a result to finish the task.",
+  })
+
 export const taskFilterFields = {
+  q: z
+    .string()
+    .trim()
+    .min(1)
+    .max(TASK_LIMITS.maxTitleLength)
+    .optional()
+    .describe(
+      "Search task titles and visible contact names by literal substring.",
+    ),
   status: z
     .enum([...taskStatusValues, "open"])
     .optional()
@@ -150,7 +223,12 @@ export const taskFilterFields = {
   due: taskDueFilters
     .optional()
     .describe(
-      "`overdue` (open and past due), `today`, `week` (7 days from today, workspace time zone) or `none` (no due date).",
+      "`overdue` (open and past due), `today` or `tomorrow` (full calendar day), `week` (7 days starting today), or `none` (no due date). Uses the workspace time zone.",
+    ),
+  bucket: taskBuckets
+    .optional()
+    .describe(
+      "Open tasks only: `overdue` (before now), `today` (now until local midnight), `tomorrow` (next calendar day) or `none` (no due date). Cannot combine with `due`, `done` or `canceled`.",
     ),
   assigneeUserId: userId("Only tasks assigned to this member.").optional(),
   assigneeTeamId: teamId.optional(),
@@ -169,13 +247,73 @@ export const taskFilterFields = {
     .describe(
       "Only tasks linked to this conversation. Get it from `conversations.list`.",
     ),
+  requestState: z
+    .enum(["review", "decision", "clarification", "none"])
+    .optional()
+    .describe(
+      "`review` or `decision` selects waiting requests of that kind. `clarification` selects a paused decision. `none` selects tasks with no active request.",
+    ),
+  waiting: z
+    .union([z.boolean(), z.stringbool()])
+    .optional()
+    .describe(
+      "Open tasks waiting for a supervisor. Cannot combine with `bucket`. Further waiting pages use `tasks.list`.",
+    ),
+}
+
+const bucketError = {
+  path: ["bucket"],
+  message:
+    "A queue bucket cannot be combined with a due filter or closed status.",
+}
+
+const waitingBucketError = {
+  path: ["waiting"],
+  message: "Waiting tasks are listed separately from a queue bucket.",
 }
 
 export const listTasksPublicRequest = withPublicPaging(
   z.object(taskFilterFields),
 )
+  .refine(isValidTaskBucketFilter, bucketError)
+  .refine((input) => !(input.waiting && input.bucket), waitingBucketError)
 
-export const countTasksPublicRequest = z.object(taskFilterFields)
+export const countTasksPublicRequest = z
+  .object(taskFilterFields)
+  .refine(isValidTaskBucketFilter, bucketError)
+  .refine((input) => !(input.waiting && input.bucket), waitingBucketError)
+
+export const queueTasksPublicRequest = withPublicPaging(
+  z
+    .object(taskFilterFields)
+    .omit({
+      q: true,
+      due: true,
+      status: true,
+      priority: true,
+      requestState: true,
+    })
+    .extend({
+      asOf: z.iso
+        .datetime({ offset: true })
+        .optional()
+        .describe(
+          "For pages after the first, reuse the ISO timestamp from `tasks.queue` to keep deadline boundaries fixed.",
+        ),
+    }),
+)
+  .refine(({ page, bucket }) => page === 1 || Boolean(bucket), {
+    path: ["page"],
+    message: "Select a queue bucket before paging.",
+  })
+  .refine(({ page, asOf }) => !asOf || page > 1, {
+    path: ["asOf"],
+    message: "Only subsequent pages can specify the deadline reference time.",
+  })
+  .refine(({ waiting }) => !waiting, {
+    path: ["waiting"],
+    message: "Page waiting tasks with `tasks.list` and `waiting=true`.",
+  })
 
 export const countTasksResponse = z.object({ total: z.number().int() })
 
@@ -200,12 +338,20 @@ export const taskWatcherPublicRequest = taskIdPathParam.extend({
 
 const taskSystemEventResource = z.object({
   type: taskSystemEventTypes,
+  requestId: zodBigintAsString().optional(),
+  revision: z.number().int().positive().optional(),
+  requestAction: taskRequestActions.optional(),
+  controlAction: taskControlActions.optional(),
   from: z.string().nullable(),
   to: z
     .string()
     .nullable()
     .describe("Status/priority value, ISO date, or `user:<id>` / `team:<id>`."),
   byUserId: z.string().nullable(),
+  correctionOf: z
+    .string()
+    .optional()
+    .describe("Original result message id for a correction."),
 })
 
 const taskCommentMentionsResource = z.object({
@@ -242,6 +388,18 @@ export const taskCommentPublicResource = z.object({
 })
 
 export const taskPrivateResource = taskPublicResource.extend({
+  canModify: z.boolean(),
+  canTake: z.boolean(),
+  allowedActions: z
+    .object({
+      submitReview: z.boolean(),
+      submitDecision: z.boolean(),
+      claim: z.boolean(),
+      reply: z.boolean(),
+      supplement: z.boolean(),
+      intervene: z.boolean(),
+    })
+    .optional(),
   unreadCount: z
     .number()
     .int()
@@ -255,6 +413,28 @@ export const taskPrivateResource = taskPublicResource.extend({
 })
 
 export const listTasksPrivateResponse = publicListResponse(taskPrivateResource)
+
+const queueResponse = <T extends z.ZodType>(resource: T) =>
+  z.object({
+    asOf: z.date(),
+    timezone: z.string(),
+    tomorrowStart: z.date(),
+    nextDayStart: z.date(),
+    groups: z.array(
+      publicListResponse(resource).extend({
+        bucket: taskBuckets,
+        total: z.number().int().nonnegative(),
+        page: z.number().int().positive(),
+      }),
+    ),
+    waiting: publicListResponse(resource).extend({
+      total: z.number().int().nonnegative(),
+      page: z.number().int().positive(),
+    }),
+  })
+
+export const queueTasksPublicResponse = queueResponse(taskPublicResource)
+export const queueTasksPrivateResponse = queueResponse(taskPrivateResource)
 
 export const listTaskCommentsPublicRequest = withPublicPaging(taskIdPathParam)
 

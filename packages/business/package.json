@@ -56,7 +56,8 @@
     "./workspace-api-token/credentials": "./src/workspace-api-token/credentials.ts",
     "./workspace-lifecycle/predicates": "./src/workspace-lifecycle/predicates.ts",
     "./workspace-member/predicates": "./src/workspace-member/predicates.ts",
-    "./workspace-member/permissions": "./src/workspace-member/permissions.ts"
+    "./workspace-member/permissions": "./src/workspace-member/permissions.ts",
+    "./task/work-calendar": "./src/task/work-calendar.ts"
   },
   "dependencies": {
     "@chatbotx.io/analytics": "workspace:*",

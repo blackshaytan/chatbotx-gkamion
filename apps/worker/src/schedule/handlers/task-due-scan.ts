@@ -14,16 +14,16 @@ export async function taskDueScan(): Promise<void> {
     key: "schedule:task-due-scan",
     timeoutInSeconds: LOCK_TTL_SECONDS,
     fn: async () => {
-      const { reminders, overdue } =
+      const { reminders, overdue, requestOverdue, delivered } =
         await notificationService.processDueTaskNotifications({
           now: new Date(),
           batchSize: BATCH_SIZE,
           maxBatches: MAX_BATCHES_PER_RUN,
           guard: withBlockedOwnerGuard,
         })
-      if (reminders > 0 || overdue > 0) {
+      if (reminders > 0 || overdue > 0 || requestOverdue > 0 || delivered > 0) {
         logger.info(
-          { reminders, overdue },
+          { reminders, overdue, requestOverdue, delivered },
           "Task due scan processed notifications",
         )
       }

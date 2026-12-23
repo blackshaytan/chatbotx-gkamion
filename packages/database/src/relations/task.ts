@@ -34,6 +34,10 @@ export const taskRelations = defineRelationsPart(schema, (r) => ({
       from: r.taskModel.id,
       to: r.taskTargetModel.taskId,
     }),
+    requests: r.many.taskRequestModel({
+      from: r.taskModel.id,
+      to: r.taskRequestModel.taskId,
+    }),
   },
   taskWatcherModel: {
     task: r.one.taskModel({

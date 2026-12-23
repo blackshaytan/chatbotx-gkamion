@@ -180,6 +180,14 @@ export const possibleErrorsOnMutatingResource = {
   ...possibleIdempotencyErrors,
 } satisfies ErrorMap
 
+export const possibleErrorsOnTaskControl = {
+  ...possibleErrorsOnMutatingResource,
+  CONFLICT: {
+    message: "Task request has changed",
+    status: 409,
+  },
+} satisfies ErrorMap
+
 /** Sending a message that may carry products (`contacts.sendMessage`). */
 export const possibleErrorsOnSendingMessage = {
   ...possibleErrorsOnMutatingResource,

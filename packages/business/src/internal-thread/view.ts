@@ -53,6 +53,14 @@ const toAttachmentViews = (
     mimeType: attachment.mimeType,
   }))
 
+const visibleEvent = (event: InternalMessageModel["systemEvent"]) => {
+  if (!(event && "byTokenId" in event)) {
+    return event
+  }
+  const { byTokenId: _byTokenId, ...visible } = event
+  return visible
+}
+
 export const toInternalMessageView = (
   message: InternalMessageModel,
 ): InternalMessageView => ({
@@ -61,7 +69,7 @@ export const toInternalMessageView = (
   authorUserId: message.authorUserId,
   authorLabel: message.authorLabel,
   text: message.deletedAt ? null : message.text,
-  systemEvent: message.systemEvent,
+  systemEvent: visibleEvent(message.systemEvent),
   editedAt: message.editedAt,
   createdAt: message.createdAt,
   deleted: message.deletedAt !== null,

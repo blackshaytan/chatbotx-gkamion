@@ -333,6 +333,15 @@ export type InternalThreadMemberModel =
 export type InternalMessageModel =
   typeof schema.internalMessageModel.$inferSelect
 export type TaskModel = typeof schema.taskModel.$inferSelect
+export type TaskRequestModel = typeof schema.taskRequestModel.$inferSelect
+export type TaskControlSettingsModel =
+  typeof schema.taskControlSettingsModel.$inferSelect
+export type TaskControlGrantModel =
+  typeof schema.taskControlGrantModel.$inferSelect
+export type TaskTokenDelegationModel =
+  typeof schema.taskTokenDelegationModel.$inferSelect
+export type TaskNotificationOutboxModel =
+  typeof schema.taskNotificationOutboxModel.$inferSelect
 export type TaskWatcherModel = typeof schema.taskWatcherModel.$inferSelect
 export type TaskTargetModel = typeof schema.taskTargetModel.$inferSelect
 export type NotificationModel = typeof schema.notificationModel.$inferSelect

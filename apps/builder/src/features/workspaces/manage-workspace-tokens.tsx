@@ -3,6 +3,7 @@
 import { CheckboxGroupField } from "@chatbotx.io/ui/components/form/checkbox-field"
 import { InputField } from "@chatbotx.io/ui/components/form/input-field"
 import { RadioGroupField } from "@chatbotx.io/ui/components/form/radio-group-field"
+import { SelectField } from "@chatbotx.io/ui/components/form/select-field"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -38,13 +39,17 @@ import {
 } from "@chatbotx.io/ui/components/ui/table"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useHookFormAction } from "@next-safe-action/adapter-react-hook-form/hooks"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Loader2Icon, PlusIcon, Trash2Icon } from "lucide-react"
 import { useRouter } from "next/navigation"
 import { useFormatter, useTranslations } from "next-intl"
 import { useAction } from "next-safe-action/hooks"
 import { useMemo, useState } from "react"
+import { useForm } from "react-hook-form"
 import { toast } from "sonner"
 import { TokenRevealDialog } from "@/features/integration-api/components/token-reveal-dialog"
+import { useWorkspaceMembers } from "@/features/users/provider/user-hook"
+import { orpc } from "@/lib/orpc/query"
 import { createWorkspaceTokenAction } from "./actions/create-workspace-token-action"
 import { deleteWorkspaceTokenAction } from "./actions/delete-workspace-token-action"
 import {
@@ -57,11 +62,16 @@ import type { WorkspaceApiTokenDto } from "./schema/workspace-token-dto"
 type ManageWorkspaceTokensProps = {
   workspaceId: string
   tokens: WorkspaceApiTokenDto[]
+  isOwner?: boolean
 }
+
+const isTaskToken = (token: WorkspaceApiTokenDto) =>
+  !token.isDefault && token.scopes?.length === 1 && token.scopes[0] === "tasks"
 
 export function ManageWorkspaceTokens({
   workspaceId,
   tokens,
+  isOwner = false,
 }: ManageWorkspaceTokensProps) {
   const t = useTranslations()
   const formatter = useFormatter()
@@ -71,6 +81,65 @@ export function ManageWorkspaceTokens({
   const [revealedToken, setRevealedToken] = useState<string | null>(null)
   const [deletingToken, setDeletingToken] =
     useState<WorkspaceApiTokenDto | null>(null)
+  const [unbindingToken, setUnbindingToken] =
+    useState<WorkspaceApiTokenDto | null>(null)
+  const [bindingToken, setBindingToken] = useState<WorkspaceApiTokenDto | null>(
+    null,
+  )
+  const queryClient = useQueryClient()
+  const bindings = useQuery(
+    orpc.tasksAPI.listTokenBindings.queryOptions({
+      input: { workspaceId },
+      enabled: isOwner,
+      retry: false,
+    }),
+  )
+  const { data: members = [] } = useWorkspaceMembers(workspaceId, {
+    enabled: isOwner,
+  })
+  const bindForm = useForm({ defaultValues: { userId: "" } })
+  const bind = useMutation(
+    orpc.tasksAPI.bindToken.mutationOptions({
+      onError: (error) => {
+        toast.error(
+          error instanceof Error ? error.message : t("messages.unknownError"),
+        )
+      },
+      onSuccess: async () => {
+        setBindingToken(null)
+        bindForm.reset()
+        await queryClient.invalidateQueries({
+          queryKey: orpc.tasksAPI.listTokenBindings.key(),
+        })
+      },
+    }),
+  )
+  const unbind = useMutation(
+    orpc.tasksAPI.unbindToken.mutationOptions({
+      onError: (error) => {
+        toast.error(
+          error instanceof Error ? error.message : t("messages.unknownError"),
+        )
+      },
+      onSuccess: async () => {
+        setUnbindingToken(null)
+        await queryClient.invalidateQueries({
+          queryKey: orpc.tasksAPI.listTokenBindings.key(),
+        })
+        router.refresh()
+      },
+    }),
+  )
+  const bindingByToken = new Map(
+    (bindings.data?.data ?? []).map((row) => [row.tokenId, row]),
+  )
+  const memberOptions = members.flatMap((member) =>
+    member.user?.id
+      ? [{ label: member.user.name ?? member.user.id, value: member.user.id }]
+      : [],
+  )
+  const memberName = (userId: string) =>
+    members.find((member) => member.userId === userId)?.user?.name ?? userId
 
   const boundCreate = useMemo(
     () => createWorkspaceTokenAction.bind(null, workspaceId),
@@ -289,6 +358,9 @@ export function ManageWorkspaceTokens({
               <TableHead>{t("fields.tokenPermission.label")}</TableHead>
               <TableHead>{t("fields.tokenScopes.label")}</TableHead>
               <TableHead>{t("fields.createdAt.label")}</TableHead>
+              {isOwner ? (
+                <TableHead>{t("tasks.control.token.member")}</TableHead>
+              ) : null}
               <TableHead className="w-12" />
             </TableRow>
           </TableHeader>
@@ -297,7 +369,7 @@ export function ManageWorkspaceTokens({
               <TableRow>
                 <TableCell
                   className="text-muted-foreground text-sm"
-                  colSpan={6}
+                  colSpan={isOwner ? 7 : 6}
                 >
                   {t("developerAccessToken.empty")}
                 </TableCell>
@@ -341,6 +413,42 @@ export function ManageWorkspaceTokens({
                       timeStyle: "short",
                     })}
                   </TableCell>
+                  {isOwner ? (
+                    <TableCell>
+                      {isTaskToken(token) ? (
+                        <div className="flex flex-col gap-1">
+                          <span className="text-sm">
+                            {bindingByToken.get(token.id)
+                              ? memberName(
+                                  bindingByToken.get(token.id)?.userId ?? "",
+                                )
+                              : t("tasks.control.token.unbound")}
+                          </span>
+                          {bindingByToken.get(token.id) ? (
+                            <Button
+                              onClick={() => setUnbindingToken(token)}
+                              size="sm"
+                              type="button"
+                              variant="outline"
+                            >
+                              {t("tasks.control.token.unbind")}
+                            </Button>
+                          ) : (
+                            <Button
+                              onClick={() => setBindingToken(token)}
+                              size="sm"
+                              type="button"
+                              variant="outline"
+                            >
+                              {t("tasks.control.token.bind")}
+                            </Button>
+                          )}
+                        </div>
+                      ) : (
+                        "—"
+                      )}
+                    </TableCell>
+                  ) : null}
                   <TableCell>
                     <Button
                       aria-label={t("actions.delete")}
@@ -372,6 +480,94 @@ export function ManageWorkspaceTokens({
         }}
         token={revealedToken}
       />
+
+      <Dialog
+        onOpenChange={(open) => {
+          if (!open) {
+            setBindingToken(null)
+            bindForm.reset()
+          }
+        }}
+        open={Boolean(bindingToken)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("tasks.control.token.bind")}</DialogTitle>
+            <DialogDescription>
+              {t("tasks.control.token.bindHint")}
+            </DialogDescription>
+          </DialogHeader>
+          <Form {...bindForm}>
+            <form
+              className="space-y-4"
+              onSubmit={bindForm.handleSubmit((values) => {
+                if (!(bindingToken && values.userId)) {
+                  return
+                }
+                bind.mutate({
+                  workspaceId,
+                  tokenId: bindingToken.id,
+                  userId: values.userId,
+                })
+              })}
+            >
+              <SelectField
+                label={t("tasks.control.token.member")}
+                name="userId"
+                options={memberOptions}
+                required
+              />
+              <DialogFooter>
+                <Button
+                  onClick={() => setBindingToken(null)}
+                  type="button"
+                  variant="secondary"
+                >
+                  {t("actions.cancel")}
+                </Button>
+                <Button disabled={bind.isPending} type="submit">
+                  {t("tasks.control.token.save")}
+                </Button>
+              </DialogFooter>
+            </form>
+          </Form>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog
+        onOpenChange={(open) => {
+          if (!open) {
+            setUnbindingToken(null)
+          }
+        }}
+        open={Boolean(unbindingToken)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t("tasks.control.token.unbind")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("tasks.control.token.unbindHint")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("actions.cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (unbindingToken) {
+                  unbind.mutate({
+                    workspaceId,
+                    tokenId: unbindingToken.id,
+                  })
+                }
+              }}
+            >
+              {t("tasks.control.token.unbind")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog
         onOpenChange={(open) => {

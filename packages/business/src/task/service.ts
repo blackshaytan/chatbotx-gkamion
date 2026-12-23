@@ -1,7 +1,9 @@
 import { type DatabaseClient, db } from "@chatbotx.io/database/client"
 import {
+  isValidTaskBucketFilter,
   OPEN_TASK_STATUSES,
   TASK_LIMITS,
+  type TaskBucket,
   type TaskDueFilter,
   type TaskPriority,
   type TaskStatus,
@@ -14,33 +16,47 @@ import {
   internalThreadRepository,
   type TaskAssignmentRow,
   type TaskListFilter,
+  type TaskRequestState,
   type TaskTargetInsert,
   type TaskWithRelations,
+  taskControlRepository,
   taskRepository,
+  taskRequestRepository,
+  workspaceApiTokenRepository,
 } from "@chatbotx.io/database/repositories"
 import { BaseService } from "../base.service"
 import type { ContactAccessScope } from "../contact/service"
-import { notFoundException, validationException } from "../errors"
+import {
+  ChatbotXException,
+  notFoundException,
+  validationException,
+} from "../errors"
 import {
   resolveTaskAttachments,
   uploadTaskAttachment,
 } from "../internal-thread/attachments"
 import { systemMessageRow } from "../internal-thread/message-rows"
 import { internalThreadService } from "../internal-thread/service"
-import type { TaskMessageView } from "../internal-thread/view"
+import {
+  type TaskMessageView,
+  toTaskMessageView,
+} from "../internal-thread/view"
 import { formatCommentExcerpt } from "../notification/excerpt"
 import {
   notificationService,
   notifyTaskSafeLazy,
 } from "../notification/service"
-import { actorLabel, actorUserId, type TaskActor } from "./actor"
+import { actorLabel, actorTokenId, actorUserId, type TaskActor } from "./actor"
 import {
   assertRemindBeforeDue,
   buildTaskChangeEvents,
   buildTaskUpdateSet,
   encodeAssignee,
+  prepareTaskPatch,
+  requireTaskText,
 } from "./changes"
-import { resolveTaskDueWindow } from "./due-window"
+import { queueWindow, resolveTaskDueWindow } from "./due-window"
+import { accountExecution, closeExecutionInterval } from "./execution"
 import {
   buildNotifyEventsFromChanges,
   expandMentionUserIds,
@@ -53,8 +69,11 @@ import {
   canModifyTask,
   taskForbiddenException,
 } from "./permissions"
+import { loadTaskQueue, type QueuePage, type TaskQueueInput } from "./queue"
+import { handOffReviews } from "./reviewer-handoff"
 import type { TaskAssignee, TaskPatch } from "./types"
-import { type TaskView, toTaskView } from "./view"
+import { type TaskTargetVisibility, type TaskView, toTaskView } from "./view"
+import { taskCalendar, taskScheduleSchema } from "./work-calendar"
 
 export type TaskTargetsInput = {
   contactId?: string
@@ -78,6 +97,15 @@ export type CreateTaskInput = {
 
 export type TaskAccessScope = ContactAccessScope & { hideTargets?: boolean }
 
+type TaskWrite = {
+  workspaceId: string
+  id: string
+  actor: TaskActor
+  accessScope?: TaskAccessScope
+}
+
+type TaskEdit = TaskWrite & { patch: TaskPatch; reason?: string }
+
 export type ListTasksInput = {
   workspaceId: string
   page: number
@@ -85,6 +113,8 @@ export type ListTasksInput = {
   status?: TaskStatus | "open"
   priority?: TaskPriority
   due?: TaskDueFilter
+  bucket?: TaskBucket
+  q?: string
   assigneeUserId?: string
   assigneeTeamId?: string
   teamMemberUserId?: string
@@ -94,6 +124,8 @@ export type ListTasksInput = {
   conversationId?: string
   accessScope?: TaskAccessScope
   now?: Date
+  requestState?: TaskRequestState
+  waiting?: boolean
 }
 
 export type TaskFilterInput = Omit<ListTasksInput, "page" | "perPage">
@@ -120,7 +152,6 @@ class TaskService extends BaseService {
     const dueAt = input.dueAt ?? null
     const remindAt = input.remindAt ?? null
     assertRemindBeforeDue(remindAt, dueAt)
-    await this.assertAssignable(workspaceId, assignee)
 
     const watcherUserIds = await this.resolveWatchers({
       workspaceId,
@@ -139,6 +170,8 @@ class TaskService extends BaseService {
     }
 
     const taskId = await db.transaction(async (tx) => {
+      await taskControlRepository.lockWorkspace(tx, workspaceId)
+      await this.assertAssignable(workspaceId, assignee, tx)
       const thread = await internalThreadRepository.insertThread({
         workspaceId,
         tx,
@@ -148,6 +181,8 @@ class TaskService extends BaseService {
           workspaceId,
           threadId: thread.id,
           title: input.title,
+          executionHistoryIncomplete: false,
+          executionAccountedAt: new Date(),
           description: input.description ?? null,
           priority: input.priority ?? "normal",
           dueAt,
@@ -177,6 +212,7 @@ class TaskService extends BaseService {
             threadId: thread.id,
             event,
             authorLabel: actorLabel(actor),
+            byTokenId: actorTokenId(actor),
           }),
         ],
         tx,
@@ -214,20 +250,68 @@ class TaskService extends BaseService {
     })
   }
 
-  async get(input: {
-    workspaceId: string
-    id: string
-    accessScope?: TaskAccessScope
-    viewerUserId?: string
-  }): Promise<TaskView> {
-    const task = await this.findOrFail(input)
+  async get(
+    input: {
+      workspaceId: string
+      id: string
+      accessScope?: TaskAccessScope
+      viewerUserId?: string
+    },
+    tx?: DatabaseClient,
+  ): Promise<TaskView> {
+    const task = await this.findOrFail(input, tx)
     const [view] = await this.toViews(
       input.workspaceId,
       [task],
       input.accessScope,
       input.viewerUserId,
+      tx,
     )
     return view
+  }
+
+  async queue(input: TaskQueueInput): Promise<QueuePage> {
+    const { workspaceId, bucket, page, perPage, accessScope, viewerUserId } =
+      input
+    if (page !== 1 && !bucket) {
+      throw validationException("page", "Select a queue bucket before paging")
+    }
+    const reference = input.asOf ? new Date(input.asOf) : undefined
+    if (reference && (page <= 1 || Number.isNaN(reference.getTime()))) {
+      throw validationException("asOf", "Invalid queue page reference time")
+    }
+    return await db.transaction(
+      async (tx) => {
+        const asOf = reference ?? input.now ?? new Date()
+        const workspace = await taskRepository.findWorkspace({
+          workspaceId,
+          tx,
+        })
+        const filter = await this.resolveFilter(
+          { ...input, bucket: undefined, status: "open" },
+          tx,
+        )
+        return await loadTaskQueue({
+          asOf,
+          timezone: workspace?.timezone ?? "UTC",
+          filter,
+          bucket,
+          page,
+          perPage,
+          tx,
+          toViews: (rows) =>
+            this.toViews(
+              workspaceId,
+              rows,
+              accessScope,
+              viewerUserId,
+              tx,
+              asOf,
+            ),
+        })
+      },
+      { isolationLevel: "repeatable read", accessMode: "read only" },
+    )
   }
 
   async list(
@@ -250,6 +334,8 @@ class TaskService extends BaseService {
         rows,
         accessScope,
         input.viewerUserId,
+        undefined,
+        input.now,
       ),
       pageCount: Math.ceil(total / perPage),
     }
@@ -264,83 +350,165 @@ class TaskService extends BaseService {
     return { total }
   }
 
-  async take(input: {
-    workspaceId: string
-    id: string
-    userId: string
-    actor: TaskActor
-    accessScope?: TaskAccessScope
-  }): Promise<TaskView> {
-    const { workspaceId, id, userId, actor } = input
-    const task = await this.findOrFail({ workspaceId, id })
+  async take(input: TaskWrite & { userId: string }): Promise<TaskView> {
+    return await this.transition(
+      {
+        ...input,
+        patch: { assignee: { type: "user", userId: input.userId } },
+      },
+      { takeUserId: input.userId },
+    )
+  }
+
+  private async assertCanTake(
+    task: TaskWithRelations,
+    actor: TaskActor,
+    userId: string,
+    tx: DatabaseClient,
+  ) {
+    if (actor.kind === "user" && actor.userId !== userId && !actor.isOwner) {
+      throw taskForbiddenException()
+    }
     if (!task.assigneeTeamId) {
-      throw validationException(
-        "assigneeTeamId",
+      throw new ChatbotXException(
         "Task is not assigned to a team",
+        "CONFLICT",
+        409,
       )
     }
+    if (!isOpenStatus(task.status)) {
+      throw new ChatbotXException("Task is closed", "CONFLICT", 409)
+    }
     const teamMemberIds = await inboxTeamMemberRepository.listUserIdsByTeamId({
-      workspaceId,
+      workspaceId: task.workspaceId,
       inboxTeamId: task.assigneeTeamId,
+      tx,
     })
     if (!teamMemberIds.includes(userId)) {
       throw validationException("userId", "Member is not in the assignee team")
     }
-    if (actor.kind === "user" && actor.userId !== userId && !actor.isOwner) {
-      throw taskForbiddenException()
-    }
-    return await this.update({
-      workspaceId,
-      id,
-      actor,
-      patch: { assignee: { type: "user", userId } },
-      accessScope: input.accessScope,
-    })
   }
 
-  async update(input: {
-    workspaceId: string
-    id: string
-    actor: TaskActor
-    patch: TaskPatch
-    accessScope?: TaskAccessScope
-  }): Promise<TaskView> {
-    const { workspaceId, id, actor, patch } = input
-    const task = await this.findOrFail({ workspaceId, id })
-    await this.assertCanModify(workspaceId, task, actor)
-    if (patch.assignee) {
-      await this.assertAssignable(workspaceId, patch.assignee)
-    }
-    assertRemindBeforeDue(
-      patch.remindAt === undefined ? task.remindAt : patch.remindAt,
-      patch.dueAt === undefined ? task.dueAt : patch.dueAt,
-    )
+  async update(input: TaskEdit): Promise<TaskView> {
+    return await this.transition(input)
+  }
 
-    const set = buildTaskUpdateSet(task, patch, new Date())
-    const events = buildTaskChangeEvents(task, patch, actorUserId(actor))
-    if (Object.keys(set).length > 0) {
-      await db.transaction(async (tx) => {
-        await taskRepository.update({ workspaceId, id, set, tx })
-        if (set.assigneeUserId) {
-          await this.addWatcherRows({
-            taskId: id,
-            threadId: task.threadId,
-            userIds: [set.assigneeUserId],
+  async complete(input: TaskWrite & { result?: string }): Promise<TaskView> {
+    return await this.transition(
+      { ...input, patch: { status: "done" } },
+      { result: input.result },
+    )
+  }
+
+  private async transition(
+    input: TaskEdit,
+    options: { takeUserId?: string; result?: string } = {},
+  ): Promise<TaskView> {
+    const { workspaceId, id, actor } = input
+    const change = await db.transaction(async (tx) => {
+      if (input.patch.assignee) {
+        await taskControlRepository.lockWorkspace(tx, workspaceId)
+      }
+      const task = await this.findOrFail({ workspaceId, id }, tx)
+      if (options.takeUserId === undefined) {
+        await this.assertCanModify(workspaceId, task, actor, tx)
+      } else {
+        await this.assertCanTake(task, actor, options.takeUserId, tx)
+      }
+      if (input.patch.assignee) {
+        await this.assertAssignable(workspaceId, input.patch.assignee, tx)
+      }
+      const closing =
+        input.patch.status === "done" || input.patch.status === "canceled"
+      if (
+        closing &&
+        task.requiresReview &&
+        task.status !== input.patch.status
+      ) {
+        throw new ChatbotXException(
+          "Task requires an accepted review",
+          "CONFLICT",
+          409,
+        )
+      }
+      const boundary =
+        input.patch.status ||
+        input.patch.assignee ||
+        input.patch.dueAt !== undefined
+      const active = boundary
+        ? await taskRequestRepository.lockActive(tx, workspaceId, id)
+        : null
+      if (closing && active) {
+        throw new ChatbotXException(
+          "Resolve the active task request first",
+          "CONFLICT",
+          409,
+        )
+      }
+      const result =
+        input.patch.status === "done" &&
+        (actor.kind === "user" || options.result !== undefined)
+          ? requireTaskText("result", options.result)
+          : null
+      const now = new Date()
+      const patch = prepareTaskPatch(task, input.patch, now, input.reason)
+      const set = buildTaskUpdateSet(task, patch, now)
+      if (Object.keys(set).length === 0) {
+        return null
+      }
+      const byUserId = actorUserId(actor)
+      const events = buildTaskChangeEvents(task, patch, byUserId)
+      if (
+        set.status ||
+        set.dueAt !== undefined ||
+        set.assigneeUserId !== undefined
+      ) {
+        Object.assign(
+          events[0],
+          await closeExecutionInterval(
             tx,
-          })
-        }
+            task,
+            now,
+            active?.waitingSince ?? null,
+            set,
+          ),
+        )
+      }
+      if (set.status === "done" && result) {
+        events.push({ type: "result", from: task.status, to: "done", byUserId })
+      }
+      await taskRepository.update({ workspaceId, id, set, tx })
+      if (set.assigneeUserId) {
+        await this.addWatcherRows({
+          taskId: id,
+          threadId: task.threadId,
+          userIds: [set.assigneeUserId],
+          tx,
+        })
+      }
+      if (events.length) {
+        const text = { result, due: input.reason?.trim() }
         await internalThreadRepository.insertMessages({
           rows: events.map((event) =>
             systemMessageRow({
               workspaceId,
               threadId: task.threadId,
               event,
+              byTokenId: actorTokenId(actor),
+              text:
+                event.type === "due" || event.type === "result"
+                  ? text[event.type]
+                  : null,
               authorLabel: actorLabel(actor),
             }),
           ),
           tx,
         })
-      })
+      }
+      return { task, set, events }
+    })
+    if (change) {
+      const { task, set, events } = change
       await this.audit("update", `updated a task (#${id})`)
       await notifyTaskSafeLazy(async () => {
         const notifyEvents = await buildNotifyEventsFromChanges({
@@ -356,7 +524,7 @@ class TaskService extends BaseService {
           workspaceId,
           task: {
             id,
-            title: patch.title ?? task.title,
+            title: input.patch.title ?? task.title,
             assigneeUserId:
               set.assigneeUserId === undefined
                 ? task.assigneeUserId
@@ -377,13 +545,59 @@ class TaskService extends BaseService {
     return await this.get({ workspaceId, id, accessScope: input.accessScope })
   }
 
-  async complete(input: {
-    workspaceId: string
-    id: string
-    actor: TaskActor
-    accessScope?: TaskAccessScope
-  }): Promise<TaskView> {
-    return await this.update({ ...input, patch: { status: "done" } })
+  async correctResult(
+    input: TaskWrite & { messageId: string; result: string },
+  ): Promise<TaskMessageView> {
+    const { workspaceId, id, actor, messageId } = input
+    const text = requireTaskText("result", input.result)
+    const message = await db.transaction(async (tx) => {
+      const task = await this.findOrFail({ workspaceId, id }, tx)
+      await this.assertCanModify(workspaceId, task, actor, tx)
+      const threadId = task.threadId
+      const original = await internalThreadRepository.findMessage({
+        workspaceId,
+        threadId,
+        id: messageId,
+        tx,
+      })
+      const event = original?.systemEvent
+      if (
+        original?.kind !== "system" ||
+        original.deletedAt ||
+        event?.type !== "result" ||
+        event.requestId
+      ) {
+        throw notFoundException("Task result not found")
+      }
+      const isAuthor =
+        (actor.kind === "user" && actor.userId === original.authorUserId) ||
+        (actorTokenId(actor) && actorTokenId(actor) === event.byTokenId)
+      if (!isAuthor) {
+        throw taskForbiddenException()
+      }
+      const [correction] = await internalThreadRepository.insertMessages({
+        rows: [
+          systemMessageRow({
+            workspaceId,
+            threadId,
+            text,
+            authorLabel: actorLabel(actor),
+            byTokenId: actorTokenId(actor),
+            event: {
+              type: "result",
+              byUserId: actorUserId(actor),
+              correctionOf: event.correctionOf ?? original.id,
+              from: null,
+              to: null,
+            },
+          }),
+        ],
+        tx,
+      })
+      return toTaskMessageView(correction)
+    })
+    await this.audit("update", `corrected a task result (#${id})`)
+    return message
   }
 
   async delete(input: {
@@ -685,9 +899,25 @@ class TaskService extends BaseService {
     tx?: DatabaseClient
   }): Promise<void> {
     const { workspaceId, userId, tx = db } = input
-    const workspace = await taskRepository.findWorkspace({ workspaceId, tx })
+    const workspace = await taskControlRepository.lockWorkspace(
+      tx,
+      workspaceId,
+      true,
+    )
     if (!workspace || workspace.ownerId === userId) {
       return
+    }
+    await handOffReviews(tx, workspaceId, userId, workspace.ownerId, null)
+    const bound = await taskControlRepository.listDelegationsForUser(
+      tx,
+      workspaceId,
+      userId,
+    )
+    for (const row of bound) {
+      await workspaceApiTokenRepository.deleteByIdForWorkspace(
+        { id: row.tokenId, workspaceId },
+        tx,
+      )
     }
     const tasks = await taskRepository.listAssignedToUser({
       workspaceId,
@@ -697,6 +927,7 @@ class TaskService extends BaseService {
     await this.assignToOwner({
       workspaceId,
       ownerId: workspace.ownerId,
+      timezone: workspace.timezone,
       tasks,
       tx,
     })
@@ -715,7 +946,11 @@ class TaskService extends BaseService {
     tx?: DatabaseClient
   }): Promise<void> {
     const { workspaceId, teamIds, tx = db } = input
-    const workspace = await taskRepository.findWorkspace({ workspaceId, tx })
+    const workspace = await taskControlRepository.lockWorkspace(
+      tx,
+      workspaceId,
+      true,
+    )
     if (!workspace) {
       return
     }
@@ -727,6 +962,7 @@ class TaskService extends BaseService {
     await this.assignToOwner({
       workspaceId,
       ownerId: workspace.ownerId,
+      timezone: workspace.timezone,
       tasks,
       tx,
     })
@@ -735,6 +971,7 @@ class TaskService extends BaseService {
   private async assignToOwner(input: {
     workspaceId: string
     ownerId: string
+    timezone: string
     tasks: TaskAssignmentRow[]
     tx: DatabaseClient
   }): Promise<void> {
@@ -742,9 +979,43 @@ class TaskService extends BaseService {
     if (tasks.length === 0) {
       return
     }
+    const now = new Date()
+    const settings = await taskControlRepository.getSettings(tx, workspaceId)
+    const calendar = taskCalendar(
+      "manager",
+      input.timezone,
+      settings ? taskScheduleSchema.parse(settings) : undefined,
+    )
+    const waiting = await taskRequestRepository.waitingByTask(
+      tx,
+      workspaceId,
+      tasks.map((task) => task.id),
+    )
+    const history = new Map<string, Partial<TaskSystemEvent>>()
+    const clocks = tasks.map((task) => {
+      const clock = accountExecution(
+        task,
+        now,
+        calendar,
+        waiting.get(task.id) ?? null,
+        {},
+      )
+      const delta = clock.executionOverdueMs - task.executionOverdueMs
+      if (delta > 0) {
+        history.set(task.id, {
+          execution: { assignee: encodeAssignee(task), overdueMs: delta },
+        })
+      }
+      return {
+        id: task.id,
+        executionOverdueMs: clock.executionOverdueMs,
+        needsNewDue: clock.needsNewDue,
+      }
+    })
     await taskRepository.assignToUser({
       workspaceId,
-      taskIds: tasks.map((task) => task.id),
+      clocks,
+      now,
       userId: ownerId,
       tx,
     })
@@ -756,13 +1027,14 @@ class TaskService extends BaseService {
       rows: tasks.map((task) => ({ threadId: task.threadId, userId: ownerId })),
       tx,
     })
-    await internalThreadRepository.insertMessages({
+    const messages = await internalThreadRepository.insertMessages({
       rows: tasks.map((task) =>
         systemMessageRow({
           workspaceId,
           threadId: task.threadId,
           event: {
             type: "assignee",
+            ...history.get(task.id),
             from: encodeAssignee(task),
             to: `user:${ownerId}`,
             byUserId: null,
@@ -772,16 +1044,40 @@ class TaskService extends BaseService {
       ),
       tx,
     })
+    const messageByThread = new Map(
+      messages.map((message) => [message.threadId, message.id]),
+    )
+    await taskRequestRepository.enqueueMany(
+      tx,
+      tasks
+        .filter((task) => isOpenStatus(task.status))
+        .map((task) => {
+          const messageId = messageByThread.get(task.threadId)
+          if (!messageId) {
+            throw new Error("Missing handoff event")
+          }
+          return {
+            workspaceId,
+            taskId: task.id,
+            recipientUserId: ownerId,
+            kind: "assign",
+            eventKey: `handoff:${messageId}`,
+          }
+        }),
+    )
   }
 
-  private async findOrFail(input: {
-    workspaceId: string
-    id: string
-  }): Promise<TaskWithRelations> {
-    const task = await taskRepository.findById({
-      workspaceId: input.workspaceId,
-      id: input.id,
-    })
+  private async findOrFail(
+    input: {
+      workspaceId: string
+      id: string
+    },
+    lockTx?: DatabaseClient,
+  ): Promise<TaskWithRelations> {
+    const key = { workspaceId: input.workspaceId, id: input.id }
+    const task = await taskRepository.findById(
+      lockTx ? { ...key, tx: lockTx, forUpdate: true } : key,
+    )
     if (!task) {
       throw notFoundException("Task not found")
     }
@@ -790,11 +1086,31 @@ class TaskService extends BaseService {
 
   private async resolveFilter(
     input: TaskFilterInput,
+    tx?: DatabaseClient,
   ): Promise<TaskListFilter | null> {
-    const { workspaceId, now = new Date() } = input
+    if (!isValidTaskBucketFilter(input)) {
+      throw validationException(
+        "bucket",
+        "A queue bucket cannot be combined with a due filter or closed status.",
+      )
+    }
+    if (input.waiting && input.bucket) {
+      throw validationException(
+        "waiting",
+        "Waiting tasks are listed separately from a queue bucket.",
+      )
+    }
+    const { workspaceId, bucket, due, now = new Date() } = input
+    const q = input.q?.trim()
+    const scope = input.accessScope
+    if (scope?.hideTargets && (input.conversationId || input.contactId)) {
+      return null
+    }
     let statuses = toStatuses(input.status)
     const filter: TaskListFilter = {
       workspaceId,
+      ...(q && { q, hideTargets: scope?.hideTargets }),
+      restrictToAssignedUserId: scope?.restrictToAssignedUserId,
       priority: input.priority,
       assigneeUserId: input.assigneeUserId,
       assigneeTeamId: input.assigneeTeamId,
@@ -802,26 +1118,39 @@ class TaskService extends BaseService {
       watcherUserId: input.watcherUserId,
       contactId: input.contactId,
       conversationId: input.conversationId,
+      ...(input.requestState && { requestState: input.requestState }),
+    }
+
+    if (input.waiting) {
+      filter.waiting = true
+      statuses = (statuses ?? [...OPEN_TASK_STATUSES]).filter(isOpenStatus)
+      if (statuses.length === 0) {
+        return null
+      }
     }
 
     if (input.teamMemberUserId) {
       const teamIds = await taskRepository.listTeamIdsForUser({
         workspaceId,
         userId: input.teamMemberUserId,
+        tx,
       })
-      if (teamIds.length === 0) {
+      if (
+        !teamIds.length ||
+        (input.assigneeTeamId && !teamIds.includes(input.assigneeTeamId))
+      ) {
         return null
       }
       filter.assigneeTeamIds = teamIds
     }
 
-    if (input.due) {
+    const dueFilter = bucket ?? due
+    if (dueFilter) {
       const workspace = await taskRepository.findWorkspace({ workspaceId })
-      const { openOnly, ...window } = resolveTaskDueWindow({
-        due: input.due,
-        now,
-        timezone: workspace?.timezone ?? "UTC",
-      })
+      const timezone = workspace?.timezone ?? "UTC"
+      const { openOnly, ...window } = bucket
+        ? queueWindow(bucket, now, timezone)
+        : resolveTaskDueWindow({ due: dueFilter, now, timezone })
       Object.assign(filter, window)
       if (openOnly) {
         statuses = (statuses ?? [...OPEN_TASK_STATUSES]).filter(isOpenStatus)
@@ -829,9 +1158,30 @@ class TaskService extends BaseService {
           return null
         }
       }
+      if (bucket) {
+        filter.excludeWaiting = true
+      }
     }
 
     return { ...filter, statuses }
+  }
+
+  async renderViews(
+    workspaceId: string,
+    tasks: TaskWithRelations[],
+    accessScope?: TaskAccessScope,
+    viewerUserId?: string,
+    tx?: DatabaseClient,
+    asOf?: Date,
+  ) {
+    return await this.toViews(
+      workspaceId,
+      tasks,
+      accessScope,
+      viewerUserId,
+      tx,
+      asOf,
+    )
   }
 
   private async toViews(
@@ -839,40 +1189,104 @@ class TaskService extends BaseService {
     tasks: TaskWithRelations[],
     accessScope?: TaskAccessScope,
     viewerUserId?: string,
+    tx?: DatabaseClient,
+    asOf: Date = new Date(),
   ): Promise<TaskView[]> {
-    const unreadByThread =
-      viewerUserId && tasks.length > 0
-        ? await internalThreadService.countUnread({
+    if (!tasks.length) {
+      return []
+    }
+    const visibility = await this.targetVisibility(
+      workspaceId,
+      tasks,
+      accessScope,
+      tx,
+    )
+    const requests = await taskRequestRepository.listActiveByTaskIds(
+      tx ?? db,
+      workspaceId,
+      tasks.map((task) => task.id),
+    )
+    const requestByTask = new Map(
+      requests.map((request) => [request.taskId, request]),
+    )
+    const views = tasks.map((task) =>
+      toTaskView(task, visibility, requestByTask.get(task.id), asOf),
+    )
+    const threadIds = views.map((view) => view.threadId)
+    const conversationIds = unique(
+      views.flatMap((view) =>
+        view.targets.flatMap((t) =>
+          t.type === "conversation" && t.id ? [t.id] : [],
+        ),
+      ),
+    )
+    const [{ byThread, byConversation }, unread, teamIds] = await Promise.all([
+      taskRepository.getCardContext({
+        workspaceId,
+        threadIds,
+        conversationIds,
+        tx,
+      }),
+      viewerUserId
+        ? internalThreadService.countUnread({
+            workspaceId,
+            threadIds,
+            userId: viewerUserId,
+            tx,
+          })
+        : null,
+      viewerUserId && views.some((task) => task.assigneeTeamId)
+        ? taskRepository.listTeamIdsForUser({
             workspaceId,
             userId: viewerUserId,
-            threadIds: tasks.map((task) => task.threadId),
+            tx,
           })
-        : null
+        : [],
+    ])
+    const viewerTeams = new Set(teamIds)
+    return views.map((view) => {
+      const stats = byThread.get(view.threadId)
+      const conversationId = view.targets.find(
+        (t) => t.type === "conversation",
+      )?.id
+      return {
+        ...view,
+        ...stats,
+        initialDueAt: stats?.initialDueAt ?? view.dueAt,
+        channel: conversationId
+          ? (byConversation.get(conversationId) ?? null)
+          : null,
+        ...(unread && { unreadCount: unread.get(view.threadId) ?? 0 }),
+        ...(viewerUserId && {
+          viewerInTeam: Boolean(
+            view.assigneeTeamId && viewerTeams.has(view.assigneeTeamId),
+          ),
+        }),
+      }
+    })
+  }
 
-    const withUnread = (view: TaskView, threadId: string): TaskView =>
-      unreadByThread
-        ? { ...view, unreadCount: unreadByThread.get(threadId) ?? 0 }
-        : view
-
+  private async targetVisibility(
+    workspaceId: string,
+    tasks: TaskWithRelations[],
+    accessScope?: TaskAccessScope,
+    tx?: DatabaseClient,
+  ): Promise<TaskTargetVisibility> {
     if (accessScope?.hideTargets) {
-      const hidden = {
+      return {
         contactIds: new Set<string>(),
         conversationIds: new Set<string>(),
       }
-      return tasks.map((task) =>
-        withUnread(toTaskView(task, hidden), task.threadId),
-      )
     }
     const assignedUserId = accessScope?.restrictToAssignedUserId
     if (!assignedUserId) {
-      return tasks.map((task) =>
-        withUnread(toTaskView(task, null), task.threadId),
-      )
+      return null
     }
     const targets = tasks.flatMap((task) => task.targets)
     const visible = await taskRepository.listVisibleTargetIds({
       workspaceId,
       assignedUserId,
+      tx,
       contactIds: unique(
         targets.flatMap((t) => (t.contactId ? [t.contactId] : [])),
       ),
@@ -880,13 +1294,10 @@ class TaskService extends BaseService {
         targets.flatMap((t) => (t.conversationId ? [t.conversationId] : [])),
       ),
     })
-    const visibility = {
+    return {
       contactIds: new Set(visible.contactIds),
       conversationIds: new Set(visible.conversationIds),
     }
-    return tasks.map((task) =>
-      withUnread(toTaskView(task, visibility), task.threadId),
-    )
   }
 
   private async addMentionWatchers(input: {
@@ -913,12 +1324,14 @@ class TaskService extends BaseService {
     workspaceId: string,
     task: TaskWithRelations,
     actor: TaskActor,
+    tx?: DatabaseClient,
   ): Promise<void> {
     const assigneeTeamMemberIds =
       actor.kind === "user" && task.assigneeTeamId
         ? await inboxTeamMemberRepository.listUserIdsByTeamId({
             workspaceId,
             inboxTeamId: task.assigneeTeamId,
+            tx,
           })
         : []
     if (!canModifyTask({ actor, task, assigneeTeamMemberIds })) {
@@ -926,14 +1339,16 @@ class TaskService extends BaseService {
     }
   }
 
-  private async assertAssignable(
+  async assertAssignable(
     workspaceId: string,
     assignee: TaskAssignee,
+    tx?: DatabaseClient,
   ): Promise<void> {
     if (assignee.type === "user") {
       const [member] = await taskRepository.listMemberUserIds({
         workspaceId,
         userIds: [assignee.userId],
+        tx,
       })
       if (!member) {
         throw validationException(
@@ -946,6 +1361,7 @@ class TaskService extends BaseService {
     const [team] = await taskRepository.listTeamIds({
       workspaceId,
       teamIds: [assignee.teamId],
+      tx,
     })
     if (!team) {
       throw validationException("assigneeTeamId", "Team not found")
@@ -1044,7 +1460,7 @@ class TaskService extends BaseService {
     ]
   }
 
-  private async addWatcherRows(input: {
+  async addWatcherRows(input: {
     taskId: string
     threadId: string
     userIds: string[]

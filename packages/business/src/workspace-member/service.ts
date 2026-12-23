@@ -27,6 +27,7 @@ import { BaseService } from "../base.service"
 import { notFoundException } from "../errors"
 import { logger } from "../logger"
 import { taskService } from "../task/service"
+import { workspaceApiTokenCacheTag } from "../workspace-api-token/cache-tag"
 import { workspaceUsageService } from "../workspace-usage/service"
 
 type ListWorkspaceMembersInput = {
@@ -109,6 +110,13 @@ export class WorkspaceMemberService extends BaseService {
       })
 
       if (found) {
+        // Lock the control scope and hand off active reviews while the member
+        // and grant still exist. The delete below cascades the grant.
+        await taskService.reassignFromMember({
+          workspaceId,
+          userId: found.userId,
+          tx,
+        })
         await notificationRepository.deleteForUser({
           workspaceId,
           userId: found.userId,
@@ -126,11 +134,6 @@ export class WorkspaceMemberService extends BaseService {
         )
 
       if (found) {
-        await taskService.reassignFromMember({
-          workspaceId,
-          userId: found.userId,
-          tx,
-        })
         // Direct repository call: going through smtpOwnershipService would
         // import this module back (smtp-ownership → workspace-member/service).
         await inboxRepository.clearOwnerForUser({
@@ -162,6 +165,7 @@ export class WorkspaceMemberService extends BaseService {
       await this.invalidateCacheTags([
         `workspaces:${workspaceId}:workspace-members`,
         workspaceMemberCacheTag(member.userId),
+        workspaceApiTokenCacheTag(workspaceId),
       ])
       await this.audit(
         "delete",

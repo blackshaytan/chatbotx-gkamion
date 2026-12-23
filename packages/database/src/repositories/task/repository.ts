@@ -8,6 +8,8 @@ import {
   isNotNull,
   isNull,
   lte,
+  notExists,
+  sql,
 } from "../../client"
 import { OPEN_TASK_STATUSES } from "../../partials/task"
 import {
@@ -17,12 +19,14 @@ import {
   inboxTeamModel,
   internalThreadModel,
   taskModel,
+  taskRequestModel,
   taskTargetModel,
   taskWatcherModel,
   workspaceMemberModel,
   workspaceModel,
 } from "../../schema"
 import type { TaskModel, TaskTargetModel } from "../../types"
+import { getCardContext } from "./card-context"
 import {
   buildTaskListWhere,
   TASK_LIST_ORDER_BY,
@@ -42,12 +46,7 @@ export type TaskWithRelations = TaskModel & {
   watchers: { userId: string }[]
   targets: TaskTargetWithContact[]
 }
-export type TaskAssignmentRow = {
-  id: string
-  threadId: string
-  assigneeUserId: string | null
-  assigneeTeamId: string | null
-}
+export type TaskAssignmentRow = Pick<TaskModel, keyof typeof assignmentColumns>
 
 /** Fields required by task reminder/overdue notification delivery. */
 export type TaskDueNotificationRow = {
@@ -78,12 +77,34 @@ const withRelations = {
 
 const assignmentColumns = {
   id: taskModel.id,
+  workspaceId: taskModel.workspaceId,
+  status: taskModel.status,
+  dueAt: taskModel.dueAt,
+  executionAccountedAt: taskModel.executionAccountedAt,
+  executionOverdueMs: taskModel.executionOverdueMs,
+  needsNewDue: taskModel.needsNewDue,
   threadId: taskModel.threadId,
   assigneeUserId: taskModel.assigneeUserId,
   assigneeTeamId: taskModel.assigneeTeamId,
 }
 
+const notWaiting = (tx: DatabaseClient) =>
+  notExists(
+    tx
+      .select({ id: taskRequestModel.id })
+      .from(taskRequestModel)
+      .where(
+        and(
+          eq(taskRequestModel.workspaceId, taskModel.workspaceId),
+          eq(taskRequestModel.taskId, taskModel.id),
+          eq(taskRequestModel.phase, "waiting"),
+        ),
+      ),
+  )
+
 class TaskRepository {
+  readonly getCardContext = getCardContext
+
   async findWorkspace(props: {
     workspaceId: string
     tx?: DatabaseClient
@@ -313,12 +334,29 @@ class TaskRepository {
     await tx.insert(taskTargetModel).values(rows)
   }
 
-  async findById(props: {
-    workspaceId: string
-    id: string
-    tx?: DatabaseClient
-  }): Promise<TaskWithRelations | undefined> {
+  async findById(
+    props: {
+      workspaceId: string
+      id: string
+    } & (
+      | { tx: DatabaseClient; forUpdate: true }
+      | { tx?: DatabaseClient; forUpdate?: false }
+    ),
+  ): Promise<TaskWithRelations | undefined> {
     const { workspaceId, id, tx = db } = props
+    if (props.forUpdate) {
+      // Lock just the parent row before loading its relations in the same transaction.
+      const [locked] = await tx
+        .select({ id: taskModel.id })
+        .from(taskModel)
+        .where(
+          and(eq(taskModel.workspaceId, workspaceId), eq(taskModel.id, id)),
+        )
+        .for("update")
+      if (!locked) {
+        return
+      }
+    }
     return await tx.query.taskModel.findFirst({
       where: { workspaceId, id },
       with: withRelations,
@@ -336,7 +374,17 @@ class TaskRepository {
     const [rows, total] = await Promise.all([
       tx.query.taskModel.findMany({
         where,
-        orderBy: TASK_LIST_ORDER_BY,
+        orderBy: filter.orderByLastAction
+          ? (table, { desc }) => [
+              sql`(
+                select max(m."createdAt") from "InternalMessage" as m
+                where m."threadId" = ${table.threadId}
+                  and m."workspaceId" = ${table.workspaceId}
+                  and m."deletedAt" is null
+              ) desc nulls last`,
+              desc(table.id),
+            ]
+          : TASK_LIST_ORDER_BY,
         limit,
         offset,
         with: withRelations,
@@ -436,6 +484,8 @@ class TaskRepository {
           eq(taskModel.assigneeUserId, userId),
         ),
       )
+      .orderBy(taskModel.id)
+      .for("update")
   }
 
   async listAssignedToTeams(props: {
@@ -456,27 +506,31 @@ class TaskRepository {
           inArray(taskModel.assigneeTeamId, teamIds),
         ),
       )
+      .orderBy(taskModel.id)
+      .for("update")
   }
 
   async assignToUser(props: {
     workspaceId: string
-    taskIds: string[]
+    clocks: { id: string; executionOverdueMs: number; needsNewDue: boolean }[]
+    now: Date
     userId: string
     tx?: DatabaseClient
   }): Promise<void> {
-    const { workspaceId, taskIds, userId, tx = db } = props
-    if (taskIds.length === 0) {
+    const { workspaceId, clocks, now, userId, tx = db } = props
+    if (clocks.length === 0) {
       return
     }
-    await tx
-      .update(taskModel)
-      .set({ assigneeUserId: userId, assigneeTeamId: null })
-      .where(
-        and(
-          eq(taskModel.workspaceId, workspaceId),
-          inArray(taskModel.id, taskIds),
-        ),
-      )
+    // One statement for a departing member's entire queue, including history.
+    await tx.execute(sql`
+      UPDATE "Task" AS t
+      SET "assigneeUserId" = ${userId}, "assigneeTeamId" = NULL,
+          "executionOverdueMs" = c."executionOverdueMs", "needsNewDue" = c."needsNewDue",
+          "executionAccountedAt" = ${now.toISOString()}, "updatedAt" = ${now.toISOString()}
+      FROM jsonb_to_recordset(${JSON.stringify(clocks)}::jsonb)
+        AS c(id bigint, "executionOverdueMs" bigint, "needsNewDue" boolean)
+      WHERE t."workspaceId" = ${workspaceId} AND t.id = c.id
+    `)
   }
 
   async claimDueReminders(props: {
@@ -492,6 +546,8 @@ class TaskRepository {
         and(
           inArray(taskModel.status, [...OPEN_TASK_STATUSES]),
           isNotNull(taskModel.remindAt),
+          notWaiting(tx),
+          eq(taskModel.needsNewDue, false),
           lte(taskModel.remindAt, now),
           isNull(taskModel.remindedAt),
         ),
@@ -520,6 +576,8 @@ class TaskRepository {
         and(
           inArray(taskModel.status, [...OPEN_TASK_STATUSES]),
           isNotNull(taskModel.dueAt),
+          notWaiting(tx),
+          eq(taskModel.needsNewDue, false),
           lte(taskModel.dueAt, now),
           isNull(taskModel.overdueNotifiedAt),
         ),

@@ -1,7 +1,17 @@
 import type { TaskPriority, TaskStatus } from "../../partials/task"
+import { likeContains } from "../../utils"
+import {
+  applyTaskControlWhere,
+  type TaskControlListFilter,
+} from "./control-where"
 
-export type TaskListFilter = {
+export type { TaskRequestState } from "./control-where"
+
+export type TaskListFilter = TaskControlListFilter & {
   workspaceId: string
+  q?: string
+  hideTargets?: boolean
+  restrictToAssignedUserId?: string
   statuses?: TaskStatus[]
   priority?: TaskPriority
   assigneeUserId?: string
@@ -14,9 +24,25 @@ export type TaskListFilter = {
   dueFrom?: Date
   dueBefore?: Date
   withoutDue?: boolean
+  orderByLastAction?: boolean
 }
 
 type TaskWhere = Record<string, unknown>
+
+const buildSearchWhere = (filter: TaskListFilter, query: string): TaskWhere => {
+  const pattern = { ilike: likeContains(query) }
+  const byTitle = { title: pattern }
+  if (filter.hideTargets) {
+    return byTitle
+  }
+  const { workspaceId, restrictToAssignedUserId: assignedUserId } = filter
+  const contact = {
+    workspaceId,
+    fullName: pattern,
+    ...(assignedUserId && { conversation: { workspaceId, assignedUserId } }),
+  }
+  return { OR: [byTitle, { targets: { contact } }] }
+}
 
 // Postgres sorts NULLs last on ASC, so tasks without a due date come last;
 // priority DESC follows the enum declaration order (urgent first).
@@ -45,6 +71,9 @@ const buildDueWhere = (filter: TaskListFilter): TaskWhere | undefined => {
 export function buildTaskListWhere(filter: TaskListFilter): TaskWhere {
   const where: TaskWhere = { workspaceId: filter.workspaceId }
 
+  if (filter.q) {
+    Object.assign(where, buildSearchWhere(filter, filter.q))
+  }
   if (filter.statuses?.length) {
     where.status = { in: filter.statuses }
   }
@@ -67,11 +96,29 @@ export function buildTaskListWhere(filter: TaskListFilter): TaskWhere {
   }
 
   const targetFilters: TaskWhere[] = []
+  const assigned = filter.restrictToAssignedUserId
+    ? {
+        workspaceId: filter.workspaceId,
+        assignedUserId: filter.restrictToAssignedUserId,
+      }
+    : undefined
   if (filter.contactId) {
-    targetFilters.push({ targets: { contactId: filter.contactId } })
+    targetFilters.push({
+      targets: {
+        contactId: filter.contactId,
+        ...(assigned && {
+          contact: { workspaceId: filter.workspaceId, conversation: assigned },
+        }),
+      },
+    })
   }
   if (filter.conversationId) {
-    targetFilters.push({ targets: { conversationId: filter.conversationId } })
+    targetFilters.push({
+      targets: {
+        conversationId: filter.conversationId,
+        ...(assigned && { conversation: assigned }),
+      },
+    })
   }
   if (targetFilters.length === 1) {
     Object.assign(where, targetFilters[0])
@@ -83,6 +130,8 @@ export function buildTaskListWhere(filter: TaskListFilter): TaskWhere {
   if (dueAt) {
     where.dueAt = dueAt
   }
+
+  applyTaskControlWhere(where, filter)
 
   return where
 }

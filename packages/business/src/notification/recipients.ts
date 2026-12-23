@@ -17,6 +17,13 @@ const TYPE_PRIORITY: Record<TaskNotificationType, number> = {
   taskCommented: 1,
   taskReminder: 4,
   taskOverdue: 4,
+  taskRequestAssigned: 4,
+  taskRequestTaken: 4,
+  taskRequestOverdue: 4,
+  taskRequestAnswered: 4,
+  taskRequestClarification: 4,
+  taskRequestSupplement: 4,
+  taskIntervention: 4,
 }
 
 const EVENT_TO_TYPE: Record<

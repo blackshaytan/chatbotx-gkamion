@@ -8,18 +8,20 @@ import {
   possibleErrorsOnMutatingResource,
 } from "@/lib/orpc/orpc-error-helper"
 import { workspaceTokenAuthAPIForScope } from "@/orpc"
-import { apiTokenActor } from "../lib/actor"
 import { parseTaskAssignee, requireTaskAssignee } from "../lib/assignee"
 import {
   withCommentAttachmentUrls,
   withSingleCommentAttachmentUrls,
 } from "../lib/attachment-url"
+import { publicTaskCaller } from "../lib/control-principal"
 import {
   publishTaskChanged,
   publishTaskCommentsAndTaskChanged,
 } from "../lib/task-realtime"
-import { withTaskUrl, withTaskUrls } from "../lib/task-url"
+import { withQueueUrls, withTaskUrl, withTaskUrls } from "../lib/task-url"
 import {
+  completeTaskPublicRequest,
+  correctTaskResultRequest,
   countTasksPublicRequest,
   countTasksResponse,
   createTaskCommentPublicRequest,
@@ -28,6 +30,8 @@ import {
   listTaskCommentsPublicResponse,
   listTasksPublicRequest,
   listTasksPublicResponse,
+  queueTasksPublicRequest,
+  queueTasksPublicResponse,
   takeTaskPublicRequest,
   taskCommentIdPathParam,
   taskCommentPublicResource,
@@ -39,6 +43,7 @@ import {
   uploadTaskAttachmentRequest,
   uploadTaskAttachmentResponse,
 } from "../schema/public"
+import { tasksControlPublicRouter } from "./control-public"
 
 const workspaceTokenAuthAPI = workspaceTokenAuthAPIForScope("tasks")
 const defaultTool = mcpSpec({ visibility: "default" })
@@ -53,13 +58,14 @@ const taskCommentsPublicRouter = {
       method: "GET",
       path: "/v1/tasks/{id}/comments",
       summary: "List task comments",
-      description: `${taskIdFrom} Returns the task's feed, newest first: comments and \`system\` change events (created, status, due date, assignee, priority). Returns \`{ data, pageCount }\`; page with \`page\`/\`perPage\`.`,
+      description: `${taskIdFrom} Returns the task's feed, newest first: comments and \`system\` events (created, status, result, due date, assignee, priority, request, control). Request events include \`systemEvent.requestId\`, \`revision\` and \`requestAction\`. Control events include \`systemEvent.controlAction\` (enabled, disabled, explain or reopen). Result text and deadline reasons are in \`text\`; corrections reference the original result in \`systemEvent.correctionOf\`. Returns \`{ data, pageCount }\`; page with \`page\`/\`perPage\`.`,
       tags,
     })
     .input(listTaskCommentsPublicRequest)
     .output(listTaskCommentsPublicResponse)
     .errors(possibleErrorsOnFindingResource)
     .handler(async ({ context, input }) => {
+      await publicTaskCaller(context, false)
       const page = await taskService.listComments({
         workspaceId: context.workspace.id,
         id: input.id,
@@ -85,12 +91,13 @@ const taskCommentsPublicRouter = {
     .output(taskCommentPublicResource)
     .errors(possibleErrorsOnMutatingResource)
     .handler(async ({ context, input }) => {
+      const caller = await publicTaskCaller(context, true)
       const comment = await taskService.addComment({
         workspaceId: context.workspace.id,
         id: input.id,
         text: input.text ?? "",
         attachments: input.attachments,
-        actor: apiTokenActor(context.apiToken),
+        actor: caller.actor,
       })
       publishTaskCommentsAndTaskChanged(context.workspace.id, input.id)
       return await withSingleCommentAttachmentUrls(
@@ -111,12 +118,13 @@ const taskCommentsPublicRouter = {
     .output(taskCommentPublicResource)
     .errors(possibleErrorsOnMutatingResource)
     .handler(async ({ context, input }) => {
+      const caller = await publicTaskCaller(context, true)
       const comment = await taskService.updateComment({
         workspaceId: context.workspace.id,
         id: input.id,
         commentId: input.commentId,
         text: input.text ?? "",
-        actor: apiTokenActor(context.apiToken),
+        actor: caller.actor,
       })
       publishTaskCommentsAndTaskChanged(context.workspace.id, input.id)
       return await withSingleCommentAttachmentUrls(
@@ -137,11 +145,12 @@ const taskCommentsPublicRouter = {
     .input(taskCommentIdPathParam)
     .errors(possibleErrorsOnDeletingResource)
     .handler(async ({ context, input }) => {
+      const caller = await publicTaskCaller(context, true)
       await taskService.deleteComment({
         workspaceId: context.workspace.id,
         id: input.id,
         commentId: input.commentId,
-        actor: apiTokenActor(context.apiToken),
+        actor: caller.actor,
       })
       publishTaskCommentsAndTaskChanged(context.workspace.id, input.id)
     }),
@@ -160,24 +169,25 @@ const taskAttachmentsPublicRouter = {
     .input(uploadTaskAttachmentRequest)
     .output(uploadTaskAttachmentResponse)
     .errors(possibleErrorsOnMutatingResource)
-    .handler(
-      async ({ context, input }) =>
-        await taskService.uploadAttachment({
-          workspaceId: context.workspace.id,
-          id: input.id,
-          file: input.file,
-        }),
-    ),
+    .handler(async ({ context, input }) => {
+      await publicTaskCaller(context, true)
+      return await taskService.uploadAttachment({
+        workspaceId: context.workspace.id,
+        id: input.id,
+        file: input.file,
+      })
+    }),
 }
 
 export const tasksPublicRouter = {
+  ...tasksControlPublicRouter,
   list: workspaceTokenAuthAPI
     .route({
       method: "GET",
       path: "/v1/tasks",
       summary: "List tasks",
       description:
-        "Finds staff tasks by status, priority, due date, assignee, creator, watcher, contact or conversation. Filter ids: `assigneeUserId`, `createdByUserId`, `watcherUserId`, and `teamMemberUserId` from `workspaceMembers.list` (`userId`); `assigneeTeamId` from `inboxTeams.list`; `contactId` from `contacts.list`; `conversationId` from `conversations.list`. Sorted by due date (tasks without one last), then priority (urgent first), then newest. Returns `{ data, pageCount }`; page with `page`/`perPage`.",
+        "Finds staff tasks by status, priority, due date, assignee, creator, watcher, contact or conversation. Filter ids: `assigneeUserId`, `createdByUserId`, `watcherUserId`, and `teamMemberUserId` from `workspaceMembers.list` (`userId`); `assigneeTeamId` from `inboxTeams.list`; `contactId` from `contacts.list`; `conversationId` from `conversations.list`. `requestState` selects review, decision, clarification or tasks with no active request. `waiting=true` lists open tasks waiting for a supervisor and cannot combine with `bucket`. Sorted by due date (tasks without one last), then priority (urgent first), then newest. Returns `{ data, pageCount }`; page with `page`/`perPage`.",
       spec: defaultTool,
       tags,
     })
@@ -185,9 +195,12 @@ export const tasksPublicRouter = {
     .output(listTasksPublicResponse)
     .errors(possibleErrorsOnListingResource)
     .handler(async ({ context, input }) => {
+      const caller = await publicTaskCaller(context, false)
       const page = await taskService.list({
         ...input,
         workspaceId: context.workspace.id,
+        ...(caller.accessScope ? { accessScope: caller.accessScope } : {}),
+        ...(caller.viewerUserId ? { viewerUserId: caller.viewerUserId } : {}),
       })
       return {
         ...page,
@@ -201,20 +214,45 @@ export const tasksPublicRouter = {
       path: "/v1/tasks/count",
       summary: "Count tasks",
       description:
-        "Counts staff tasks with the same filters as `tasks.list`. Filter ids: `assigneeUserId`, `createdByUserId`, `watcherUserId`, and `teamMemberUserId` from `workspaceMembers.list` (`userId`); `assigneeTeamId` from `inboxTeams.list`; `contactId` from `contacts.list`; `conversationId` from `conversations.list`. Returns `{ total }`.",
+        "Counts staff tasks with the same filters as `tasks.list`, including `requestState` and `waiting`. Filter ids: `assigneeUserId`, `createdByUserId`, `watcherUserId`, and `teamMemberUserId` from `workspaceMembers.list` (`userId`); `assigneeTeamId` from `inboxTeams.list`; `contactId` from `contacts.list`; `conversationId` from `conversations.list`. Returns `{ total }`.",
 
       tags,
     })
     .input(countTasksPublicRequest)
     .output(countTasksResponse)
     .errors(possibleErrorsOnListingResource)
-    .handler(
-      async ({ context, input }) =>
-        await taskService.count({
-          ...input,
-          workspaceId: context.workspace.id,
-        }),
-    ),
+    .handler(async ({ context, input }) => {
+      const caller = await publicTaskCaller(context, false)
+      return await taskService.count({
+        ...input,
+        workspaceId: context.workspace.id,
+        ...(caller.accessScope ? { accessScope: caller.accessScope } : {}),
+      })
+    }),
+
+  queue: workspaceTokenAuthAPI
+    .route({
+      method: "GET",
+      path: "/v1/tasks/queue",
+      summary: "List open tasks by deadline",
+      description:
+        "Returns open tasks grouped by deadline in workspace time: overdue, rest of today, tomorrow and no due date, plus the first `waiting` page of tasks paused for a supervisor. Later dates are available via `tasks.list`. Each group includes its full total, page and pageCount. Set `bucket` to page one group; use the same bucket with `tasks.list` or `tasks.count`. Further waiting pages use `tasks.list` with `waiting=true`. Get member ids from `workspaceMembers.list` (`userId`), team ids from `inboxTeams.list`, contact ids from `contacts.list` and conversation ids from `conversations.list`.",
+      tags,
+    })
+    .input(queueTasksPublicRequest)
+    .output(queueTasksPublicResponse)
+    .errors(possibleErrorsOnListingResource)
+    .handler(async ({ context, input }) => {
+      const workspaceId = context.workspace.id
+      const caller = await publicTaskCaller(context, false)
+      const queue = await taskService.queue({
+        ...input,
+        workspaceId,
+        ...(caller.accessScope ? { accessScope: caller.accessScope } : {}),
+        ...(caller.viewerUserId ? { viewerUserId: caller.viewerUserId } : {}),
+      })
+      return await withQueueUrls(workspaceId, queue)
+    }),
 
   get: workspaceTokenAuthAPI
     .route({
@@ -227,14 +265,17 @@ export const tasksPublicRouter = {
     .input(taskIdPathParam)
     .output(taskPublicResource)
     .errors(possibleErrorsOnFindingResource)
-    .handler(async ({ context, input }) =>
-      withTaskUrl(
+    .handler(async ({ context, input }) => {
+      const caller = await publicTaskCaller(context, false)
+      return await withTaskUrl(
         await taskService.get({
           workspaceId: context.workspace.id,
           id: input.id,
+          ...(caller.accessScope ? { accessScope: caller.accessScope } : {}),
+          ...(caller.viewerUserId ? { viewerUserId: caller.viewerUserId } : {}),
         }),
-      ),
-    ),
+      )
+    }),
 
   create: workspaceTokenAuthAPI
     .route({
@@ -251,9 +292,11 @@ export const tasksPublicRouter = {
     .output(taskPublicResource)
     .errors(possibleErrorsOnMutatingResource)
     .handler(async ({ context, input }) => {
+      const caller = await publicTaskCaller(context, true)
       const task = await taskService.create({
         workspaceId: context.workspace.id,
-        actor: apiTokenActor(context.apiToken),
+        actor: caller.actor,
+        ...(caller.accessScope ? { accessScope: caller.accessScope } : {}),
         title: input.title,
         description: input.description,
         priority: input.priority,
@@ -276,24 +319,27 @@ export const tasksPublicRouter = {
       method: "PATCH",
       path: "/v1/tasks/{id}",
       summary: "Update task",
-      description: `${taskIdFrom} Changes only the given fields. New assignee: \`assigneeUserId\` from \`workspaceMembers.list\`, \`assigneeTeamId\` from \`inboxTeams.list\`. Each change of status, due date, assignee or priority is written to the task feed (\`tasks.comments.list\`). Moving the due date or reminder re-arms its notification.`,
+      description: `${taskIdFrom} Changes only the given fields. New assignee: \`assigneeUserId\` from \`workspaceMembers.list\`, \`assigneeTeamId\` from \`inboxTeams.list\`. Each change of status, due date, assignee or priority is written to the task feed (\`tasks.comments.list\`). Supply \`reason\` when clearing or changing an overdue deadline. A linked reminder moves with the deadline unless overridden; pass \`remindAt: null\` to disable it.`,
       tags,
     })
     .input(updateTaskPublicRequest)
     .output(taskPublicResource)
     .errors(possibleErrorsOnMutatingResource)
     .handler(async ({ context, input }) => {
-      const { id, assigneeUserId, assigneeTeamId, ...fields } = input
+      const caller = await publicTaskCaller(context, true)
+      const { id, assigneeUserId, assigneeTeamId, reason, ...fields } = input
       const task = await taskService.update({
         workspaceId: context.workspace.id,
         id,
-        actor: apiTokenActor(context.apiToken),
+        reason,
+        actor: caller.actor,
+        ...(caller.accessScope ? { accessScope: caller.accessScope } : {}),
         patch: {
           ...fields,
           assignee: parseTaskAssignee({ assigneeUserId, assigneeTeamId }),
         },
       })
-      publishTaskChanged(context.workspace.id, id)
+      publishTaskCommentsAndTaskChanged(context.workspace.id, id)
       return await withTaskUrl(task)
     }),
 
@@ -302,20 +348,48 @@ export const tasksPublicRouter = {
       method: "POST",
       path: "/v1/tasks/{id}/complete",
       summary: "Complete task",
-      description: `${taskIdFrom} Marks the task \`done\`. Same as \`tasks.update\` with \`status: "done"\`.`,
+      description: `${taskIdFrom} Marks the task \`done\` and optionally records a non-empty \`result\` in the feed. Repeating completion does not append another result.`,
       tags,
     })
-    .input(taskIdPathParam)
+    .input(completeTaskPublicRequest)
     .output(taskPublicResource)
     .errors(possibleErrorsOnMutatingResource)
     .handler(async ({ context, input }) => {
+      const caller = await publicTaskCaller(context, true)
       const task = await taskService.complete({
         workspaceId: context.workspace.id,
         id: input.id,
-        actor: apiTokenActor(context.apiToken),
+        result: input.result,
+        actor: caller.actor,
+        ...(caller.accessScope ? { accessScope: caller.accessScope } : {}),
       })
-      publishTaskChanged(context.workspace.id, input.id)
+      publishTaskCommentsAndTaskChanged(context.workspace.id, input.id)
       return await withTaskUrl(task)
+    }),
+
+  correctResult: workspaceTokenAuthAPI
+    .route({
+      method: "POST",
+      path: "/v1/tasks/{id}/results/{messageId}/corrections",
+      summary: "Correct task result",
+      description: `${taskIdFrom} Get \`messageId\` from a result event in \`tasks.comments.list\`. Appends a correction by the same token without replacing the original result or changing the completion time. Returns the new feed event.`,
+      successStatus: 201,
+      tags,
+    })
+    .input(correctTaskResultRequest)
+    .output(taskCommentPublicResource)
+    .errors(possibleErrorsOnMutatingResource)
+    .handler(async ({ context, input }) => {
+      const workspaceId = context.workspace.id
+      const caller = await publicTaskCaller(context, true)
+      const event = await taskService.correctResult({
+        ...input,
+        workspaceId,
+        actor: caller.actor,
+        ...(caller.accessScope ? { accessScope: caller.accessScope } : {}),
+      })
+      publishTaskCommentsAndTaskChanged(workspaceId, input.id)
+      return await withSingleCommentAttachmentUrls(workspaceId, event)
     }),
 
   take: workspaceTokenAuthAPI
@@ -330,13 +404,15 @@ export const tasksPublicRouter = {
     .output(taskPublicResource)
     .errors(possibleErrorsOnMutatingResource)
     .handler(async ({ context, input }) => {
+      const caller = await publicTaskCaller(context, true)
       const task = await taskService.take({
         workspaceId: context.workspace.id,
         id: input.id,
-        userId: input.userId,
-        actor: apiTokenActor(context.apiToken),
+        userId: caller.viewerUserId ?? input.userId,
+        actor: caller.actor,
+        ...(caller.accessScope ? { accessScope: caller.accessScope } : {}),
       })
-      publishTaskChanged(context.workspace.id, input.id)
+      publishTaskCommentsAndTaskChanged(context.workspace.id, input.id)
       return await withTaskUrl(task)
     }),
 
@@ -352,10 +428,11 @@ export const tasksPublicRouter = {
     .input(taskIdPathParam)
     .errors(possibleErrorsOnDeletingResource)
     .handler(async ({ context, input }) => {
+      const caller = await publicTaskCaller(context, true)
       await taskService.delete({
         workspaceId: context.workspace.id,
         id: input.id,
-        actor: apiTokenActor(context.apiToken),
+        actor: caller.actor,
       })
       publishTaskChanged(context.workspace.id, input.id)
     }),
@@ -372,11 +449,13 @@ export const tasksPublicRouter = {
     .output(taskPublicResource)
     .errors(possibleErrorsOnMutatingResource)
     .handler(async ({ context, input }) => {
+      const caller = await publicTaskCaller(context, true)
       const task = await taskService.addWatcher({
         workspaceId: context.workspace.id,
         id: input.id,
         userId: input.userId,
-        actor: apiTokenActor(context.apiToken),
+        actor: caller.actor,
+        ...(caller.accessScope ? { accessScope: caller.accessScope } : {}),
       })
       publishTaskChanged(context.workspace.id, input.id)
       return await withTaskUrl(task)
@@ -394,11 +473,12 @@ export const tasksPublicRouter = {
     .input(taskWatcherPublicRequest)
     .errors(possibleErrorsOnDeletingResource)
     .handler(async ({ context, input }) => {
+      const caller = await publicTaskCaller(context, true)
       await taskService.removeWatcher({
         workspaceId: context.workspace.id,
         id: input.id,
         userId: input.userId,
-        actor: apiTokenActor(context.apiToken),
+        actor: caller.actor,
       })
       publishTaskChanged(context.workspace.id, input.id)
     }),

@@ -1215,12 +1215,30 @@ chatbotx spreadsheets headers list <id> <worksheetName>
 ### `tasks` (scope `tasks`)
 
 ```bash
-chatbotx tasks list                                  # [--status open --due overdue --assigneeUserId --teamMemberUserId ...]
+chatbotx tasks queue                                 # deadline groups plus the first waiting page
+chatbotx tasks queue --bucket overdue --page 2 --perPage 50
+chatbotx tasks list                                  # [--status open --due tomorrow --requestState review --waiting true ...]
+chatbotx tasks reviewers                             # owner and granted supervisors; needs a bound token
+chatbotx tasks control-summary                       # supervisor counters; needs a bound token
+chatbotx tasks control-performance                   # per member or team; a team task is counted once
+chatbotx tasks control-items --metric unclaimed --assigneeTeamId <teamId>
+chatbotx tasks control-activity                      # recent feed events with the task attached
+chatbotx tasks control-settings                      # weeks and response limits; needs a bound token
+chatbotx tasks control-settings update --warningMinutes 60 --responseMinutes 120
+chatbotx tasks find-by-control-grants <userId> --enabled true   # owner-bound token only
+chatbotx tasks request add <id> --kind review --reviewerUserId <userId> --text "..."
+chatbotx tasks claim add <id> <requestId> --revision <n>
+chatbotx tasks reply add <id> <requestId> --revision <n> --reply accepted
+chatbotx tasks supplement add <id> <requestId> --revision <n> --text "..."
+chatbotx tasks intervention add <id> --action explain --text "..."
+chatbotx tasks list --bucket today --q "stock"       # remainder of today; title or visible contact name
 chatbotx tasks count                                 # same filters as list; returns { total }
 chatbotx tasks create --title "..." --assigneeUserId <userId>   # or --assigneeTeamId; [--conversationId --messageId]
 chatbotx tasks get <id>
 chatbotx tasks update <id> --status in_progress
-chatbotx tasks complete add <id>
+chatbotx tasks update <id> --dueAt "2027-01-05T12:00:00Z" --reason "Waiting for supplier"
+chatbotx tasks complete add <id> --result "Sent quote"  # result optional for workspace tokens
+chatbotx tasks correction add <id> <messageId> --result "Sent revised quote"  # result event id from comments list
 chatbotx tasks take add <id> --userId <userId>       # claim a team-assigned task for a member
 chatbotx tasks delete <id>
 chatbotx tasks watcher add <id> --userId <userId>
@@ -1232,7 +1250,7 @@ chatbotx tasks comment delete <id> <commentId>
 chatbotx tasks attachment add <id> --file <path>   # multipart; returns key/name for comments.create
 ```
 
-List/count responses include task `url` (web UI link) and contact `label` on visible contact targets.
+List/count responses include task `url` (web UI link) and contact `label` on visible contact targets. Personal request and control commands need a token bound to a member. `tasks get` returns `request.id` and `request.revision` for later claim, reply or supplement. A stale revision returns `409`.
 
 Comment text may mention members or teams as `@[Name](user:<userId>)` or `@[Team name](team:<teamId>)` (ids from `workspaceMembers.list` / `inboxTeams.list`). Mentioned members are added as watchers; team mentions are stored in the comment only (no team-wide notifications yet).
 
@@ -1349,7 +1367,7 @@ Commands are named by `pathAndMethodToCommandName` (`apps/cli/src/openapi-loader
 | `minigames:update` | `PUT` (full) vs `PATCH` (partial) `/v1/minigames/{id}` | Only one |
 | `integrations:find-by-ai` | `GET`/`PUT`/`DELETE /v1/integrations/ai/{provider}` (get/connect/disconnect) | Only `GET` — connecting or disconnecting an AI provider has no CLI command |
 
-Resolved by explicit names in `COMMAND_NAME_OVERRIDES` (`apps/cli/src/openapi-loader.ts`): `bot-fields set`, `bot-fields edit`, `contacts set-custom-field`, `contacts clear-all-custom-fields` (the old `contacts custom-field delete <identifier>` cleared **every** field; it now clears one and needs `<idOrName>`), `ads create-campaign`, `ads create-conversion-rule` / `update-conversion-rule` / `delete-conversion-rule`, `analytics reset-flow-stats`.
+Resolved by explicit names in `COMMAND_NAME_OVERRIDES` (`apps/cli/src/openapi-loader.ts`): `bot-fields set`, `bot-fields edit`, `contacts set-custom-field`, `contacts clear-all-custom-fields` (the old `contacts custom-field delete <identifier>` cleared **every** field; it now clears one and needs `<idOrName>`), `ads create-campaign`, `ads create-conversion-rule` / `update-conversion-rule` / `delete-conversion-rule`, `analytics reset-flow-stats`, `tasks control-settings` / `tasks control-settings update`.
 
 Root cause for the remaining `integrations:find-by-ai` row: `pathAndMethodToCommandName`'s remainder branch derives `${group}:${subResource}:update` (or its GET/DELETE equivalents) without folding the HTTP method into the name when a literal second path segment is followed by a param — unlike the sibling GET/DELETE branches, which already do this for the two-segment case.
 

@@ -55,6 +55,13 @@ export const workspaceMemberNotificationTypesSchema = z.object({
   taskDueChanged: z.boolean().optional(),
   taskReminder: z.boolean().optional(),
   taskOverdue: z.boolean().optional(),
+  taskRequestAssigned: z.boolean().optional(),
+  taskRequestTaken: z.boolean().optional(),
+  taskRequestOverdue: z.boolean().optional(),
+  taskRequestAnswered: z.boolean().optional(),
+  taskRequestClarification: z.boolean().optional(),
+  taskRequestSupplement: z.boolean().optional(),
+  taskIntervention: z.boolean().optional(),
   chatMessage: z.boolean().optional(),
 })
 export type WorkspaceMemberNotificationTypes = z.infer<

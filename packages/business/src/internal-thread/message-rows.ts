@@ -31,14 +31,18 @@ export const systemMessageRow = (input: {
   threadId: string
   event: TaskSystemEvent
   authorLabel: string | null
+  text?: string | null
+  byTokenId?: string
 }): InternalMessageInsert => ({
   workspaceId: input.workspaceId,
   threadId: input.threadId,
   kind: "system",
   authorUserId: input.event.byUserId,
   authorLabel: input.authorLabel,
-  text: null,
+  text: input.text ?? null,
   mentions: EMPTY_INTERNAL_MESSAGE_MENTIONS,
   attachments: [],
-  systemEvent: input.event,
+  systemEvent: input.byTokenId
+    ? { ...input.event, byTokenId: input.byTokenId }
+    : input.event,
 })

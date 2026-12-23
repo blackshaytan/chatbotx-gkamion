@@ -3,6 +3,9 @@ import {
   assertRemindBeforeDue,
   buildTaskChangeEvents,
   buildTaskUpdateSet,
+  normalizeResult,
+  prepareTaskPatch,
+  shiftReminder,
 } from "../../src/task/changes"
 
 const now = new Date("2026-10-23T10:00:00Z")
@@ -105,5 +108,78 @@ describe("assertRemindBeforeDue", () => {
       ),
     ).toThrow("Reminder must not be later than the due date")
     expect(() => assertRemindBeforeDue(new Date(), null)).not.toThrow()
+  })
+})
+
+describe("shiftReminder and normalizeResult", () => {
+  test("preserves offset on reschedule, clears on null due, and normalizes result", () => {
+    const due = new Date("2026-12-21T12:00:00Z")
+    const reminder = new Date("2026-12-21T11:45:00Z")
+    expect(
+      shiftReminder(due, reminder, new Date("2026-12-22T12:00:00Z")),
+    ).toEqual(new Date("2026-12-22T11:45:00Z"))
+    expect(shiftReminder(due, reminder, null)).toBeNull()
+    expect(normalizeResult("  done  ")).toBe("done")
+    expect(normalizeResult("   ")).toBeNull()
+  })
+})
+
+describe("prepareTaskPatch", () => {
+  test("preserves reminder interval on future reschedule", () => {
+    const task = {
+      dueAt: new Date("2026-10-24T12:00:00Z"),
+      remindAt: new Date("2026-10-24T11:00:00Z"),
+    }
+    const nextDue = new Date("2026-10-25T12:00:00Z")
+    expect(prepareTaskPatch(task, { dueAt: nextDue }, now)).toEqual({
+      dueAt: nextDue,
+      remindAt: new Date("2026-10-25T11:00:00Z"),
+    })
+  })
+
+  test("rejects clearing due or rescheduling overdue without reason", () => {
+    const task = { dueAt: new Date("2026-10-24T12:00:00Z"), remindAt: null }
+    const overdueTask = {
+      dueAt: new Date("2026-10-20T10:00:00Z"),
+      remindAt: null,
+    }
+    expect(() => prepareTaskPatch(task, { dueAt: null }, now)).toThrow(
+      expect.objectContaining({ field: "reason" }),
+    )
+    expect(() =>
+      prepareTaskPatch(
+        overdueTask,
+        { dueAt: new Date("2026-10-25T10:00:00Z") },
+        now,
+      ),
+    ).toThrow(expect.objectContaining({ field: "reason" }))
+  })
+
+  test("rejects past shifted reminder unless explicitly cleared", () => {
+    const task = {
+      dueAt: new Date("2026-10-24T12:00:00Z"),
+      remindAt: new Date("2026-10-24T08:00:00Z"),
+    }
+    const soonDue = new Date(now.getTime() + 2 * 3600 * 1000)
+    expect(() => prepareTaskPatch(task, { dueAt: soonDue }, now)).toThrow(
+      expect.objectContaining({ field: "remindAt" }),
+    )
+    expect(
+      prepareTaskPatch(task, { dueAt: soonDue, remindAt: null }, now),
+    ).toEqual({
+      dueAt: soonDue,
+      remindAt: null,
+    })
+  })
+
+  test("clearing due date with reason returns remindAt null", () => {
+    const task = {
+      dueAt: new Date("2026-10-24T12:00:00Z"),
+      remindAt: new Date("2026-10-24T11:00:00Z"),
+    }
+    expect(prepareTaskPatch(task, { dueAt: null }, now, "postponed")).toEqual({
+      dueAt: null,
+      remindAt: null,
+    })
   })
 })

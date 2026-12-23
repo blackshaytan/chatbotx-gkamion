@@ -1,7 +1,9 @@
 import "@/features/notifications/lib/notification-realtime"
 import {
   canDeleteTask,
+  canModifyTask,
   type TaskActor,
+  type TaskView,
   taskService,
 } from "@chatbotx.io/business"
 import { zodBigintAsString } from "@chatbotx.io/utils"
@@ -22,8 +24,10 @@ import {
   publishTaskChanged,
   publishTaskCommentsAndTaskChanged,
 } from "../lib/task-realtime"
-import { withTaskUrl, withTaskUrls } from "../lib/task-url"
+import { withQueueUrls, withTaskUrl, withTaskUrls } from "../lib/task-url"
 import {
+  completeTaskSessionRequest,
+  correctTaskResultRequest,
   countTasksPublicRequest,
   countTasksResponse,
   createTaskCommentPublicRequest,
@@ -32,6 +36,8 @@ import {
   listTaskCommentsPublicResponse,
   listTasksPrivateResponse,
   listTasksPublicRequest,
+  queueTasksPrivateResponse,
+  queueTasksPublicRequest,
   takeTaskPublicRequest,
   taskCommentIdPathParam,
   taskCommentPublicResource,
@@ -41,19 +47,33 @@ import {
   taskTabs,
   taskWatcherPublicRequest,
   updateTaskCommentPublicRequest,
-  updateTaskPublicRequest,
+  updateTaskSessionRequest,
   uploadTaskAttachmentRequest,
   uploadTaskAttachmentResponse,
 } from "../schema/public"
+import {
+  sessionTaskActions,
+  sessionTaskActionsForMany,
+  tasksControlAuthenticatedAPI,
+} from "./control-private"
 
 const tags = ["Tasks"]
 
-const withCanDelete = <T extends { createdByUserId: string | null }>(
-  task: T,
+const withTaskPermissions = (
+  { viewerInTeam, ...task }: TaskView & { url: string },
   actor: TaskActor,
 ) => ({
   ...task,
   canDelete: canDeleteTask({ actor, task }),
+  canModify: canModifyTask({
+    actor,
+    task,
+    assigneeTeamMemberIds:
+      viewerInTeam && actor.kind === "user" ? [actor.userId] : [],
+  }),
+  canTake: Boolean(
+    viewerInTeam && (task.status === "todo" || task.status === "in_progress"),
+  ),
 })
 
 const privateListFields = {
@@ -61,9 +81,10 @@ const privateListFields = {
   tab: taskTabs.default("all"),
 }
 
-const listTasksPrivateRequest = listTasksPublicRequest.extend(privateListFields)
+const listTasksPrivateRequest =
+  listTasksPublicRequest.safeExtend(privateListFields)
 const countTasksPrivateRequest =
-  countTasksPublicRequest.extend(privateListFields)
+  countTasksPublicRequest.safeExtend(privateListFields)
 
 const sessionAccessScope = (context: {
   user: { id: string }
@@ -209,6 +230,7 @@ const taskAttachmentsPrivateRouter = {
 }
 
 export const tasksAuthenticatedAPI = {
+  ...tasksControlAuthenticatedAPI,
   list: authorizedAPI
     .route({
       method: "GET",
@@ -230,9 +252,13 @@ export const tasksAuthenticatedAPI = {
         viewerUserId: context.user.id,
       })
       const data = await withTaskUrls(workspaceId, page.data)
+      const allowed = await sessionTaskActionsForMany(context, data)
       return {
         ...page,
-        data: data.map((task) => withCanDelete(task, actor)),
+        data: data.map((task, index) => ({
+          ...withTaskPermissions(task, actor),
+          allowedActions: allowed[index],
+        })),
       }
     }),
 
@@ -252,7 +278,61 @@ export const tasksAuthenticatedAPI = {
         ...rest,
         ...tabToFilter(tab, context.user.id),
         workspaceId,
+        accessScope: sessionAccessScope(context),
       })
+    }),
+
+  queue: authorizedAPI
+    .route({
+      method: "GET",
+      path: "/workspaces/{workspaceId}/tasks/queue",
+      summary: "List open tasks by deadline",
+      tags,
+    })
+    .input(
+      queueTasksPublicRequest.safeExtend({
+        ...privateListFields,
+        tab: taskTabs.default("mine"),
+      }),
+    )
+    .use(workspaceAuthorizedMidddleware, (input) => input.workspaceId)
+    .output(queueTasksPrivateResponse)
+    .handler(async ({ context, input }) => {
+      const { workspaceId, tab, ...rest } = input
+      const actor = sessionTaskActor(context)
+      const result = await taskService.queue({
+        ...rest,
+        ...tabToFilter(tab, context.user.id),
+        workspaceId,
+        accessScope: sessionAccessScope(context),
+        viewerUserId: context.user.id,
+      })
+      const queue = await withQueueUrls(workspaceId, result)
+      const groupTasks = queue.groups.flatMap((group) => group.data)
+      const waitingTasks = queue.waiting?.data ?? []
+      const allowed = await sessionTaskActionsForMany(context, [
+        ...groupTasks,
+        ...waitingTasks,
+      ])
+      let offset = 0
+      const decorate = (task: (typeof groupTasks)[number]) => {
+        const allowedActions = allowed[offset]
+        offset += 1
+        return { ...withTaskPermissions(task, actor), allowedActions }
+      }
+      return {
+        ...queue,
+        groups: queue.groups.map((group) => ({
+          ...group,
+          data: group.data.map(decorate),
+        })),
+        ...(queue.waiting && {
+          waiting: {
+            ...queue.waiting,
+            data: queue.waiting.data.map(decorate),
+          },
+        }),
+      }
     }),
 
   get: authorizedAPI
@@ -275,7 +355,10 @@ export const tasksAuthenticatedAPI = {
           viewerUserId: context.user.id,
         }),
       )
-      return withCanDelete(task, actor)
+      return {
+        ...withTaskPermissions(task, actor),
+        allowedActions: await sessionTaskActions(context, task),
+      }
     }),
 
   create: authorizedAPI
@@ -320,16 +403,23 @@ export const tasksAuthenticatedAPI = {
       summary: "Update task",
       tags,
     })
-    .input(updateTaskPublicRequest.extend(withWorkspaceIdSchema.shape))
+    .input(updateTaskSessionRequest)
     .use(workspaceAuthorizedMidddleware, (input) => input.workspaceId)
     .output(taskPublicResource)
     .handler(async ({ context, input }) => {
-      const { workspaceId, id, assigneeUserId, assigneeTeamId, ...fields } =
-        input
+      const {
+        workspaceId,
+        id,
+        assigneeUserId,
+        assigneeTeamId,
+        reason,
+        ...fields
+      } = input
       const scope = sessionAccessScope(context)
       const task = await taskService.update({
         workspaceId,
         id,
+        reason,
         actor: sessionTaskActor(context),
         patch: {
           ...fields,
@@ -337,7 +427,7 @@ export const tasksAuthenticatedAPI = {
         },
         accessScope: scope,
       })
-      publishTaskChanged(workspaceId, id)
+      publishTaskCommentsAndTaskChanged(workspaceId, id)
       return await withTaskUrl(task)
     }),
 
@@ -348,18 +438,39 @@ export const tasksAuthenticatedAPI = {
       summary: "Complete task",
       tags,
     })
-    .input(taskIdPathParam.extend(withWorkspaceIdSchema.shape))
+    .input(completeTaskSessionRequest)
     .use(workspaceAuthorizedMidddleware, (input) => input.workspaceId)
     .output(taskPublicResource)
     .handler(async ({ context, input }) => {
       const task = await taskService.complete({
         workspaceId: input.workspaceId,
         id: input.id,
+        result: input.result,
         actor: sessionTaskActor(context),
         accessScope: sessionAccessScope(context),
       })
-      publishTaskChanged(input.workspaceId, input.id)
+      publishTaskCommentsAndTaskChanged(input.workspaceId, input.id)
       return await withTaskUrl(task)
+    }),
+
+  correctResult: authorizedAPI
+    .route({
+      method: "POST",
+      path: "/workspaces/{workspaceId}/tasks/{id}/results/{messageId}/corrections",
+      summary: "Correct task result",
+      successStatus: 201,
+      tags,
+    })
+    .input(correctTaskResultRequest.extend(withWorkspaceIdSchema.shape))
+    .use(workspaceAuthorizedMidddleware, (input) => input.workspaceId)
+    .output(taskCommentPublicResource)
+    .handler(async ({ context, input }) => {
+      const event = await taskService.correctResult({
+        ...input,
+        actor: sessionTaskActor(context),
+      })
+      publishTaskCommentsAndTaskChanged(input.workspaceId, input.id)
+      return await withSingleCommentAttachmentUrls(input.workspaceId, event)
     }),
 
   take: authorizedAPI
@@ -384,7 +495,7 @@ export const tasksAuthenticatedAPI = {
         actor: sessionTaskActor(context),
         accessScope: sessionAccessScope(context),
       })
-      publishTaskChanged(input.workspaceId, input.id)
+      publishTaskCommentsAndTaskChanged(input.workspaceId, input.id)
       return await withTaskUrl(task)
     }),
 

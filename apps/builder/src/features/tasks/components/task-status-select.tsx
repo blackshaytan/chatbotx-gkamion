@@ -14,15 +14,15 @@ import {
 import { useMutation } from "@tanstack/react-query"
 import { useTranslations } from "next-intl"
 import { toast } from "sonner"
-import type { z } from "zod"
 import { orpc } from "@/lib/orpc/query"
 import { useInvalidateTasks } from "../hooks/use-invalidate-tasks"
 import { extractApiErrorMessage } from "../lib/extract-api-error-message"
-import type { taskPublicResource } from "../schema/public"
+import { type SessionTask, statusAction } from "../lib/task-actions"
 
 type TaskStatusSelectProps = {
-  task: z.infer<typeof taskPublicResource>
+  task: SessionTask
   workspaceId: string
+  onComplete: () => void
 }
 
 const statusLabelKeyByStatus = {
@@ -38,6 +38,7 @@ const isTaskStatus = (value: string): value is TaskStatus =>
 export const TaskStatusSelect = ({
   task,
   workspaceId,
+  onComplete,
 }: TaskStatusSelectProps) => {
   const t = useTranslations("tasks")
   const commonT = useTranslations()
@@ -68,11 +69,21 @@ export const TaskStatusSelect = ({
       return
     }
 
+    if (statusAction(value) === "result") {
+      onComplete()
+      return
+    }
     updateTaskMutation.mutate({
       id: task.id,
       status: value,
       workspaceId,
     })
+  }
+
+  if (!task.canModify) {
+    return (
+      <span className="text-sm">{t(statusLabelKeyByStatus[task.status])}</span>
+    )
   }
 
   return (

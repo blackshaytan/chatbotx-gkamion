@@ -26,6 +26,13 @@ const preferenceTypes = [
   "taskDueChanged",
   "taskReminder",
   "taskOverdue",
+  "taskRequestAssigned",
+  "taskRequestTaken",
+  "taskRequestOverdue",
+  "taskRequestAnswered",
+  "taskRequestClarification",
+  "taskRequestSupplement",
+  "taskIntervention",
   "chatMessage",
 ] as const satisfies readonly (TaskNotificationType | ChatNotificationType)[]
 
@@ -39,6 +46,13 @@ const preferenceLabelKeyByType = {
   taskDueChanged: "taskDueChanged.label",
   taskReminder: "taskReminder.label",
   taskOverdue: "taskOverdue.label",
+  taskRequestAssigned: "taskRequestAssigned.label",
+  taskRequestTaken: "taskRequestTaken.label",
+  taskRequestOverdue: "taskRequestOverdue.label",
+  taskRequestAnswered: "taskRequestAnswered.label",
+  taskRequestClarification: "taskRequestClarification.label",
+  taskRequestSupplement: "taskRequestSupplement.label",
+  taskIntervention: "taskIntervention.label",
   chatMessage: "chatMessage.label",
 } as const satisfies Record<NotificationPreferenceType, string>
 
@@ -50,6 +64,13 @@ const preferenceDescriptionKeyByType = {
   taskDueChanged: "taskDueChanged.description",
   taskReminder: "taskReminder.description",
   taskOverdue: "taskOverdue.description",
+  taskRequestAssigned: "taskRequestAssigned.description",
+  taskRequestTaken: "taskRequestTaken.description",
+  taskRequestOverdue: "taskRequestOverdue.description",
+  taskRequestAnswered: "taskRequestAnswered.description",
+  taskRequestClarification: "taskRequestClarification.description",
+  taskRequestSupplement: "taskRequestSupplement.description",
+  taskIntervention: "taskIntervention.description",
   chatMessage: "chatMessage.description",
 } as const satisfies Record<NotificationPreferenceType, string>
 

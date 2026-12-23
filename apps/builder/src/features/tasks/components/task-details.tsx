@@ -33,11 +33,11 @@ import Link from "next/link"
 import { useFormatter, useTranslations } from "next-intl"
 import { type FormEvent, useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
-import { useInvalidateNotifications } from "@/features/notifications/hooks/use-invalidate-notifications"
 import {
   useContactAssigneeOptions,
   useWorkspaceMembers,
 } from "@/features/users/provider/user-hook"
+import { authClient } from "@/lib/auth/auth-client"
 import { orpc } from "@/lib/orpc/query"
 import { useInvalidateTasks } from "../hooks/use-invalidate-tasks"
 import { extractApiErrorMessage } from "../lib/extract-api-error-message"
@@ -47,9 +47,10 @@ import {
   remindAtFromPreset,
 } from "../lib/reminder-presets"
 import { parseTaskAssigneeValue, taskAssigneeValue } from "../lib/task-assignee"
+import { TaskActions } from "./task-actions"
+import { TaskDueLabel } from "./task-due-label"
 import { TaskFeed } from "./task-feed"
 import { TaskPriorityBadge } from "./task-priority-badge"
-import { TaskStatusSelect } from "./task-status-select"
 
 type TaskDetailsProps = {
   taskId: string
@@ -84,15 +85,14 @@ export const TaskDetails = ({
   const t = useTranslations("tasks")
   const commonT = useTranslations()
   const formatter = useFormatter()
-  const invalidateNotifications = useInvalidateNotifications()
   const invalidateTasks = useInvalidateTasks()
   const queryClient = useQueryClient()
+  const { data: session } = authClient.useSession()
   const { data: workspaceMembers = [] } = useWorkspaceMembers(workspaceId)
   const assigneeOptions = useContactAssigneeOptions({ autoGroup: false })
   const [isEditingText, setIsEditingText] = useState(false)
   const [title, setTitle] = useState("")
   const [description, setDescription] = useState("")
-  const [dueAtDraft, setDueAtDraft] = useState<Date | undefined>()
   const [remindAtDraft, setRemindAtDraft] = useState<Date | undefined>()
   const [watcherUserId, setWatcherUserId] = useState("")
   const handleWatcherSelect = (value: unknown) => {
@@ -114,19 +114,6 @@ export const TaskDetails = ({
       },
       onSuccess: async () => {
         toast.success(t("toasts.updated"))
-        await invalidateTasks()
-      },
-    }),
-  )
-  const takeTaskMutation = useMutation(
-    orpc.tasksAPI.take.mutationOptions({
-      onError: (error) => {
-        toast.error(
-          extractApiErrorMessage(error, commonT("messages.unknownError")),
-        )
-      },
-      onSuccess: async () => {
-        toast.success(t("toasts.taken"))
         await invalidateTasks()
       },
     }),
@@ -177,15 +164,11 @@ export const TaskDetails = ({
             input: { id: taskId, page: 1, workspaceId },
           }),
         })
-        await Promise.all([invalidateTasks(), invalidateNotifications()])
+        await invalidateTasks()
         onDeleted?.()
       },
     }),
   )
-
-  useEffect(() => {
-    setDueAtDraft(task?.dueAt ?? undefined)
-  }, [task?.dueAt])
 
   useEffect(() => {
     setRemindAtDraft(task?.remindAt ?? undefined)
@@ -196,9 +179,10 @@ export const TaskDetails = ({
       assigneeOptions.filter(
         (option) =>
           option.value.startsWith("u_") &&
+          (task?.canModify || option.value === `u_${session?.user.id}`) &&
           !task?.watcherUserIds.includes(option.value.slice(2)),
       ),
-    [assigneeOptions, task?.watcherUserIds],
+    [assigneeOptions, session?.user.id, task?.canModify, task?.watcherUserIds],
   )
   const priorityItems = taskPriorities.options.map((priority) => ({
     label: t(priorityLabelKeyByPriority[priority]),
@@ -229,13 +213,15 @@ export const TaskDetails = ({
       return
     }
 
-    updateTaskMutation.mutate({
-      description: description.trim() || null,
-      id: task.id,
-      title: nextTitle,
-      workspaceId,
-    })
-    setIsEditingText(false)
+    updateTaskMutation.mutate(
+      {
+        description: description.trim() || null,
+        id: task.id,
+        title: nextTitle,
+        workspaceId,
+      },
+      { onSuccess: () => setIsEditingText(false) },
+    )
   }
 
   const handleStartEditing = () => {
@@ -274,18 +260,6 @@ export const TaskDetails = ({
     })
   }
 
-  const handleDueAtChange = (dueAt: Date | undefined) => {
-    setDueAtDraft(dueAt)
-  }
-
-  const handleDueAtSave = () => {
-    updateTaskMutation.mutate({
-      dueAt: dueAtDraft ?? null,
-      id: task.id,
-      workspaceId,
-    })
-  }
-
   const handleRemindAtChange = (remindAt: Date | undefined) => {
     setRemindAtDraft(remindAt)
   }
@@ -300,15 +274,6 @@ export const TaskDetails = ({
 
   const handleDateMonthChange = (date: Date | undefined) => date
 
-  const handleDueAtClear = () => {
-    setDueAtDraft(undefined)
-    updateTaskMutation.mutate({
-      dueAt: null,
-      id: task.id,
-      workspaceId,
-    })
-  }
-
   const handleRemindAtClear = () => {
     setRemindAtDraft(undefined)
     updateTaskMutation.mutate({
@@ -319,11 +284,11 @@ export const TaskDetails = ({
   }
 
   const handleReminderPreset = (preset: ReminderPreset) => {
-    if (!dueAtDraft) {
+    if (!task.dueAt) {
       return
     }
 
-    setRemindAtDraft(remindAtFromPreset(dueAtDraft, preset))
+    setRemindAtDraft(remindAtFromPreset(task.dueAt, preset))
   }
 
   const handleAddWatcher = () => {
@@ -347,17 +312,19 @@ export const TaskDetails = ({
       <section className="space-y-5">
         <div className="flex items-start justify-between gap-2">
           <h1 className="font-semibold text-xl">{task.title}</h1>
-          <Button
-            aria-label={commonT("actions.edit")}
-            onClick={handleStartEditing}
-            size="icon"
-            type="button"
-            variant="ghost"
-          >
-            <PencilIcon aria-hidden="true" />
-          </Button>
+          {task.canModify && (
+            <Button
+              aria-label={commonT("actions.edit")}
+              onClick={handleStartEditing}
+              size="icon"
+              type="button"
+              variant="ghost"
+            >
+              <PencilIcon aria-hidden="true" />
+            </Button>
+          )}
         </div>
-        {isEditingText ? (
+        {isEditingText && task.canModify ? (
           <form className="space-y-3" onSubmit={handleTextSubmit}>
             <Input
               aria-label={t("fields.title")}
@@ -383,13 +350,14 @@ export const TaskDetails = ({
             <span className="text-muted-foreground text-sm">
               {commonT("fields.status.label")}
             </span>
-            <TaskStatusSelect task={task} workspaceId={workspaceId} />
+            <TaskActions key={task.id} task={task} workspaceId={workspaceId} />
           </div>
           <div className="space-y-1">
             <span className="text-muted-foreground text-sm">
               {t("fields.priority")}
             </span>
             <Select
+              disabled={!task.canModify || updateTaskMutation.isPending}
               items={priorityItems}
               onValueChange={handlePriorityChange}
               value={task.priority}
@@ -413,6 +381,7 @@ export const TaskDetails = ({
               {t("fields.assignee")}
             </span>
             <Select
+              disabled={!task.canModify || updateTaskMutation.isPending}
               items={assigneeOptions}
               onValueChange={handleAssigneeChange}
               value={taskAssigneeValue(task)}
@@ -429,49 +398,13 @@ export const TaskDetails = ({
               </SelectContent>
             </Select>
           </div>
-          {task.assigneeTeamId ? (
-            <Button
-              disabled={takeTaskMutation.isPending}
-              onClick={() =>
-                takeTaskMutation.mutate({ id: task.id, workspaceId })
-              }
-              type="button"
-              variant="outline"
-            >
-              {t("actions.take")}
-            </Button>
-          ) : null}
-          <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
             <span className="text-muted-foreground text-sm">
               {t("fields.dueAt")}
             </span>
-            <DateTimePicker
-              onChange={handleDueAtChange}
-              onMonthChange={handleDateMonthChange}
-              placeholder={t("fields.dueAt")}
-              value={dueAtDraft}
-            />
-            <div className="flex flex-wrap gap-2">
-              <Button
-                disabled={updateTaskMutation.isPending}
-                onClick={handleDueAtSave}
-                size="sm"
-                type="button"
-              >
-                {t("actions.save")}
-              </Button>
-              <Button
-                disabled={!task.dueAt || updateTaskMutation.isPending}
-                onClick={handleDueAtClear}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
-                {commonT("actions.clear")}
-              </Button>
-            </div>
+            <TaskDueLabel dueAt={task.dueAt} status={task.status} />
           </div>
-          {dueAtDraft ? (
+          {task.canModify && task.dueAt ? (
             <div className="flex flex-wrap gap-2">
               {REMINDER_PRESETS.map((preset) => (
                 <Button
@@ -486,36 +419,48 @@ export const TaskDetails = ({
               ))}
             </div>
           ) : null}
-          <div className="space-y-2">
-            <span className="text-muted-foreground text-sm">
-              {t("fields.remindAt")}
-            </span>
-            <DateTimePicker
-              onChange={handleRemindAtChange}
-              onMonthChange={handleDateMonthChange}
-              placeholder={t("fields.remindAt")}
-              value={remindAtDraft}
-            />
-            <div className="flex flex-wrap gap-2">
-              <Button
-                disabled={updateTaskMutation.isPending}
-                onClick={handleRemindAtSave}
-                size="sm"
-                type="button"
-              >
-                {t("actions.save")}
-              </Button>
-              <Button
-                disabled={!task.remindAt || updateTaskMutation.isPending}
-                onClick={handleRemindAtClear}
-                size="sm"
-                type="button"
-                variant="outline"
-              >
-                {commonT("actions.clear")}
-              </Button>
+          {task.canModify ? (
+            <div className="space-y-2">
+              <span className="text-muted-foreground text-sm">
+                {t("fields.remindAt")}
+              </span>
+              <DateTimePicker
+                onChange={handleRemindAtChange}
+                onMonthChange={handleDateMonthChange}
+                placeholder={t("fields.remindAt")}
+                value={remindAtDraft}
+              />
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  disabled={updateTaskMutation.isPending}
+                  onClick={handleRemindAtSave}
+                  size="sm"
+                  type="button"
+                >
+                  {t("actions.save")}
+                </Button>
+                <Button
+                  disabled={!task.remindAt || updateTaskMutation.isPending}
+                  onClick={handleRemindAtClear}
+                  size="sm"
+                  type="button"
+                  variant="outline"
+                >
+                  {commonT("actions.clear")}
+                </Button>
+              </div>
             </div>
-          </div>
+          ) : (
+            task.remindAt && (
+              <p className="text-sm">
+                {t("fields.remindAt")}:{" "}
+                {formatter.dateTime(task.remindAt, {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                })}
+              </p>
+            )
+          )}
         </div>
 
         <Separator />
@@ -528,6 +473,13 @@ export const TaskDetails = ({
               const label =
                 workspaceMembers.find((member) => member.userId === userId)
                   ?.user?.name ?? t("hidden")
+              if (!task.canModify && userId !== session?.user.id) {
+                return (
+                  <span className="text-sm" key={userId}>
+                    {label}
+                  </span>
+                )
+              }
               return (
                 <Button
                   aria-label={t("actions.removeWatcher", { name: label })}
@@ -549,37 +501,42 @@ export const TaskDetails = ({
               )
             })}
           </div>
-          <div className="flex gap-2">
-            <Select
-              items={watcherOptions.map((option) => ({
-                label: option.label,
-                value: option.value.slice(2),
-              }))}
-              onValueChange={handleWatcherSelect}
-              value={watcherUserId}
-            >
-              <SelectTrigger aria-label={t("actions.addWatcher")}>
-                <SelectValue placeholder={t("actions.addWatcher")} />
-              </SelectTrigger>
-              <SelectContent>
-                {watcherOptions.map((option) => (
-                  <SelectItem key={option.value} value={option.value.slice(2)}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button
-              aria-label={t("actions.addWatcher")}
-              disabled={!watcherUserId}
-              onClick={handleAddWatcher}
-              size="icon"
-              type="button"
-              variant="outline"
-            >
-              <PlusIcon aria-hidden="true" />
-            </Button>
-          </div>
+          {watcherOptions.length > 0 && (
+            <div className="flex gap-2">
+              <Select
+                items={watcherOptions.map((option) => ({
+                  label: option.label,
+                  value: option.value.slice(2),
+                }))}
+                onValueChange={handleWatcherSelect}
+                value={watcherUserId}
+              >
+                <SelectTrigger aria-label={t("actions.addWatcher")}>
+                  <SelectValue placeholder={t("actions.addWatcher")} />
+                </SelectTrigger>
+                <SelectContent>
+                  {watcherOptions.map((option) => (
+                    <SelectItem
+                      key={option.value}
+                      value={option.value.slice(2)}
+                    >
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                aria-label={t("actions.addWatcher")}
+                disabled={!watcherUserId}
+                onClick={handleAddWatcher}
+                size="icon"
+                type="button"
+                variant="outline"
+              >
+                <PlusIcon aria-hidden="true" />
+              </Button>
+            </div>
+          )}
         </div>
 
         <Separator />
@@ -662,7 +619,7 @@ export const TaskDetails = ({
           </AlertDialog>
         ) : null}
       </section>
-      <TaskFeed taskId={task.id} workspaceId={workspaceId} />
+      <TaskFeed key={task.id} task={task} workspaceId={workspaceId} />
     </div>
   )
 }

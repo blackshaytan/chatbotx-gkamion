@@ -1,7 +1,22 @@
-import type { TaskAccessScope, TaskActor } from "@chatbotx.io/business"
+import type {
+  TaskAccessScope,
+  TaskActor,
+  TaskPrincipal,
+} from "@chatbotx.io/business"
 import type { WorkspaceMemberPermissions } from "@chatbotx.io/database/partials"
 import { buildContactPermissionScope } from "@/features/contacts/permissions"
 import type { TaskTab } from "../schema/public"
+
+export const sessionTaskPrincipal = (context: {
+  user: { id: string }
+  workspace: { id: string }
+  isSupportSession: boolean
+}): TaskPrincipal => ({
+  workspaceId: context.workspace.id,
+  userId: context.user.id,
+  tokenId: null,
+  support: context.isSupportSession === true,
+})
 
 export const sessionTaskActor = (context: {
   user: { id: string }

@@ -7,24 +7,29 @@ import {
   taskPriorities,
   taskStatusValues,
 } from "@chatbotx.io/database/partials"
+import { Button } from "@chatbotx.io/ui/components/ui/button"
 import { Separator } from "@chatbotx.io/ui/components/ui/separator"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { isValid } from "date-fns"
 import { useFormatter, useTranslations } from "next-intl"
-import { useEffect, useMemo, useRef } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
   useInboxTeams,
   useWorkspaceMembers,
 } from "@/features/users/provider/user-hook"
+import { authClient } from "@/lib/auth/auth-client"
 import { orpc } from "@/lib/orpc/query"
 import { PUBLIC_LIST_MAX_PER_PAGE } from "@/lib/public-api/list"
 import { useInvalidateTasks } from "../hooks/use-invalidate-tasks"
 import { extractApiErrorMessage } from "../lib/extract-api-error-message"
+import type { SessionTask } from "../lib/task-actions"
+import { CommentAttachments } from "./comment-attachments"
 import { CommentComposer } from "./comment-composer"
 import { CommentItem } from "./comment-item"
+import { TaskCompleteDialog } from "./task-complete-dialog"
 
 type TaskFeedProps = {
-  taskId: string
+  task: SessionTask
   workspaceId: string
 }
 
@@ -44,7 +49,10 @@ const priorityLabelKeyByPriority = {
 
 const systemEventKeyByType = {
   created: "feed.system.created",
+  control: "feed.control.title",
+  request: "feed.requests.title",
   status: "feed.system.status",
+  result: "feed.system.result",
   due: "feed.system.due",
   assignee: "feed.system.assignee",
   priority: "feed.system.priority",
@@ -56,7 +64,13 @@ const isTaskStatus = (value: string): value is TaskStatus =>
 const isTaskPriority = (value: string): value is TaskPriority =>
   taskPriorities.options.some((priority) => priority === value)
 
-export const TaskFeed = ({ taskId, workspaceId }: TaskFeedProps) => {
+export const TaskFeed = ({ task, workspaceId }: TaskFeedProps) => {
+  const taskId = task.id
+  const { data: session } = authClient.useSession()
+  const [correction, setCorrection] = useState<{
+    messageId: string
+    text: string
+  } | null>(null)
   const t = useTranslations("tasks")
   const commonT = useTranslations()
   const formatter = useFormatter()
@@ -116,6 +130,22 @@ export const TaskFeed = ({ taskId, workspaceId }: TaskFeedProps) => {
       : value
   }
 
+  const eventLabel = (event: TaskSystemEvent) => {
+    if (event.controlAction) {
+      return t(`feed.control.${event.controlAction}`)
+    }
+    if (event.requestAction) {
+      return t(`feed.requests.${event.requestAction}`)
+    }
+    if (event.correctionOf) {
+      return t("workflow.correction")
+    }
+    return t(systemEventKeyByType[event.type], {
+      from: resolveEventValue(event.from),
+      to: resolveEventValue(event.to),
+    })
+  }
+
   useEffect(() => {
     if (
       !latestCommentId ||
@@ -168,12 +198,49 @@ export const TaskFeed = ({ taskId, workspaceId }: TaskFeedProps) => {
               return (
                 <div className="space-y-1" key={item.id}>
                   {item.kind === "system" && event ? (
-                    <p className="text-muted-foreground text-sm">
-                      {t(systemEventKeyByType[event.type], {
-                        from: resolveEventValue(event.from),
-                        to: resolveEventValue(event.to),
-                      })}
-                    </p>
+                    <div className="space-y-1 text-sm">
+                      <p className="text-muted-foreground">
+                        {eventLabel(event)}
+                      </p>
+                      {item.text ||
+                      event.requestAction ||
+                      event.controlAction ? (
+                        <>
+                          {item.text && (
+                            <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                              {item.text}
+                            </p>
+                          )}
+                          <CommentAttachments attachments={item.attachments} />
+                          <p className="text-muted-foreground text-xs">
+                            {author} ·{" "}
+                            {formatter.dateTime(item.createdAt, {
+                              dateStyle: "medium",
+                              timeStyle: "short",
+                            })}
+                          </p>
+                          {task.canModify &&
+                            event.type === "result" &&
+                            !event.requestId &&
+                            item.authorUserId === session?.user.id && (
+                              <Button
+                                className="h-auto p-0"
+                                onClick={() =>
+                                  setCorrection({
+                                    messageId: item.id,
+                                    text: item.text ?? "",
+                                  })
+                                }
+                                size="sm"
+                                type="button"
+                                variant="link"
+                              >
+                                {t("workflow.correct")}
+                              </Button>
+                            )}
+                        </>
+                      ) : null}
+                    </div>
                   ) : (
                     <CommentItem
                       comment={{ ...item, authorLabel: author }}
@@ -188,6 +255,14 @@ export const TaskFeed = ({ taskId, workspaceId }: TaskFeedProps) => {
           : null}
       </div>
       <CommentComposer taskId={taskId} workspaceId={workspaceId} />
+      {correction && (
+        <TaskCompleteDialog
+          correction={correction}
+          onClose={() => setCorrection(null)}
+          task={task}
+          workspaceId={workspaceId}
+        />
+      )}
     </section>
   )
 }

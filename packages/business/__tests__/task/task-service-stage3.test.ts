@@ -6,6 +6,10 @@ const repo = vi.hoisted(() => ({
     listMemberUserIds: vi.fn(),
     listTeamIds: vi.fn(),
     insertWatchers: vi.fn(),
+    getCardContext: vi.fn(async () => ({
+      byThread: new Map(),
+      byConversation: new Map(),
+    })),
   },
   thread: {
     insertMessages: vi.fn(),
@@ -27,6 +31,11 @@ vi.mock("@chatbotx.io/database/client", () => ({
 }))
 vi.mock("@chatbotx.io/database/repositories", () => ({
   taskRepository: repo.task,
+  taskControlRepository: { lockWorkspace: vi.fn() },
+  workspaceApiTokenRepository: { deleteByIdForWorkspace: vi.fn() },
+  taskRequestRepository: {
+    listActiveByTaskIds: vi.fn(async () => []),
+  },
   internalThreadRepository: repo.thread,
   inboxTeamMemberRepository: { listUserIdsByTeamId: vi.fn() },
   createMessageRepository: vi.fn(),

@@ -21,6 +21,10 @@ export default async function SettingsWorksaceTokenPage(props: {
 
   return (
     <ManageWorkspaceTokens
+      isOwner={
+        userAndWorkspace.targetWorkspace.ownerId === userAndWorkspace.user.id &&
+        !userAndWorkspace.isSupportSession
+      }
       tokens={tokens.map(toWorkspaceApiTokenDto)}
       workspaceId={workspaceId}
     />

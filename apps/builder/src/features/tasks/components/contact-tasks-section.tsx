@@ -7,8 +7,8 @@ import Link from "next/link"
 import { useTranslations } from "next-intl"
 import { orpc } from "@/lib/orpc/query"
 import { CreateTaskDialog } from "./create-task-dialog"
+import { TaskActions } from "./task-actions"
 import { TaskDueLabel } from "./task-due-label"
-import { TaskStatusSelect } from "./task-status-select"
 import { TaskUnreadBadge } from "./task-unread-badge"
 
 type ContactTasksSectionProps = {
@@ -66,7 +66,7 @@ export const ContactTasksSection = ({
         <div className="mt-2 space-y-2">
           {data?.data.map((task) => (
             <div
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2"
+              className="grid min-w-0 gap-2 border-b pb-2 last:border-0"
               key={task.id}
             >
               <div className="min-w-0">
@@ -75,7 +75,7 @@ export const ContactTasksSection = ({
                   nativeButton={false}
                   render={
                     <Link
-                      href={`/space/${workspaceId}/tasks?tab=all&task=${task.id}`}
+                      href={`/space/${workspaceId}/tasks?view=list&tab=all&task=${task.id}`}
                     />
                   }
                   variant="link"
@@ -87,7 +87,7 @@ export const ContactTasksSection = ({
                   <TaskDueLabel dueAt={task.dueAt} status={task.status} />
                 </div>
               </div>
-              <TaskStatusSelect task={task} workspaceId={workspaceId} />
+              <TaskActions compact task={task} workspaceId={workspaceId} />
             </div>
           ))}
           {data?.data.length === 0 ? (
@@ -101,7 +101,7 @@ export const ContactTasksSection = ({
         nativeButton={false}
         render={
           <Link
-            href={`/space/${workspaceId}/tasks?tab=all&contactId=${contactId}`}
+            href={`/space/${workspaceId}/tasks?view=list&tab=all&contactId=${contactId}`}
           />
         }
         variant="link"

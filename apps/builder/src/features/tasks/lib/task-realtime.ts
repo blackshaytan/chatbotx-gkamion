@@ -21,6 +21,9 @@ export const publishTaskCommentsChanged = (
   })
 }
 
+// Request and control services publish the same events after their transaction
+// commits. Handlers for those operations must not publish a second time.
+
 export const publishTaskCommentsAndTaskChanged = (
   workspaceId: string,
   taskId: string,

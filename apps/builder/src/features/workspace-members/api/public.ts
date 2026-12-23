@@ -22,7 +22,7 @@ export const workspaceMembersPublicRouter = {
       path: "/v1/members",
       summary: "List workspace members",
       description:
-        "Use this to find workspace member ids before inspecting one with `workspaceMembers.get`. Returns members in this workspace.",
+        "Use this to find workspace member ids before inspecting one with `workspaceMembers.get`. Returns members in this workspace. Supervision of tasks is not a member permission; the owner grants it with `tasks.setControlGrant`.",
       tags: ["Members"],
     })
     .input(
@@ -44,7 +44,7 @@ export const workspaceMembersPublicRouter = {
       path: "/v1/members/{memberId}",
       summary: "Get workspace member",
       description:
-        "Returns one workspace member. Use `workspaceMembers.list` to find its id first.",
+        "Returns one workspace member. Use `workspaceMembers.list` to find its id first. The response does not include task supervision; that right is granted only through `tasks.setControlGrant`.",
       tags: ["Members"],
     })
     .input(getWorkspaceMemberRequest.omit({ workspaceId: true }))

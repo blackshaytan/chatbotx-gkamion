@@ -11,7 +11,9 @@ const repo = vi.hoisted(() => ({
   },
   thread: {
     insertMembers: vi.fn(),
-    insertMessages: vi.fn(),
+    insertMessages: vi.fn(async ({ rows }: { rows: { threadId: string }[] }) =>
+      rows.map((row) => ({ ...row, id: `event-${row.threadId}` })),
+    ),
     deleteMembersForUser: vi.fn(),
   },
 }))
@@ -19,6 +21,19 @@ const repo = vi.hoisted(() => ({
 vi.mock("@chatbotx.io/database/client", () => ({ db: {} }))
 vi.mock("@chatbotx.io/database/repositories", () => ({
   taskRepository: repo.task,
+  taskControlRepository: {
+    lockWorkspace: repo.task.findWorkspace,
+    getSettings: vi.fn(async () => null),
+    listDelegationsForUser: vi.fn(async () => []),
+  },
+  workspaceApiTokenRepository: {
+    deleteByIdForWorkspace: vi.fn(),
+  },
+  taskRequestRepository: {
+    enqueueMany: vi.fn(),
+    listReviewerTasks: vi.fn(async () => []),
+    waitingByTask: vi.fn(async () => new Map()),
+  },
   internalThreadRepository: repo.thread,
   inboxTeamMemberRepository: {},
 }))
@@ -47,6 +62,9 @@ describe("taskService.reassignFromMember", () => {
     repo.task.listAssignedToUser.mockResolvedValue([
       {
         id: "t-1",
+        status: "todo",
+        executionOverdueMs: 120_000,
+        needsNewDue: false,
         threadId: "th-1",
         assigneeUserId: "u-1",
         assigneeTeamId: null,
@@ -61,7 +79,8 @@ describe("taskService.reassignFromMember", () => {
 
     expect(repo.task.assignToUser).toHaveBeenCalledWith({
       workspaceId: "ws-1",
-      taskIds: ["t-1"],
+      now: expect.any(Date),
+      clocks: [{ id: "t-1", executionOverdueMs: 120_000, needsNewDue: false }],
       userId: "u-owner",
       tx: "tx",
     })
@@ -123,6 +142,9 @@ describe("taskService.reassignFromTeams", () => {
     repo.task.listAssignedToTeams.mockResolvedValue([
       {
         id: "t-2",
+        status: "in_progress",
+        executionOverdueMs: 0,
+        needsNewDue: false,
         threadId: "th-2",
         assigneeUserId: null,
         assigneeTeamId: "team-1",

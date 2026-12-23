@@ -1,5 +1,5 @@
 import type { TaskWithRelations } from "@chatbotx.io/database/repositories"
-import type { TaskModel } from "@chatbotx.io/database/types"
+import type { TaskModel, TaskRequestModel } from "@chatbotx.io/database/types"
 
 export type TaskTargetView = {
   type: "contact" | "conversation" | "message"
@@ -8,10 +8,39 @@ export type TaskTargetView = {
   label: string | null
 }
 
-export type TaskView = Omit<TaskModel, "remindedAt" | "overdueNotifiedAt"> & {
+export type TaskRequestView = {
+  id: string
+  revision: number
+  kind: TaskRequestModel["kind"]
+  phase: "waiting" | "clarification"
+  requesterUserId: string
+  reviewerUserId: string
+  respondBy: Date | null
+  warningAt: Date | null
+}
+
+export type TaskView = Omit<
+  TaskModel,
+  | "remindedAt"
+  | "overdueNotifiedAt"
+  | "executionOverdueMs"
+  | "executionAccountedAt"
+  | "executionHistoryIncomplete"
+> & {
   watcherUserIds: string[]
   targets: TaskTargetView[]
   unreadCount?: number
+  viewerInTeam?: boolean
+  commentCount: number
+  rescheduleCount: number
+  initialDueAt: Date | null
+  channel: string | null
+  request: TaskRequestView | null
+  reviewerUserId: string | null
+  respondBy: Date | null
+  risk: boolean
+  needsClarification: boolean
+  executorOverdue: boolean
 }
 
 /** Ids a member restricted to assigned contacts may see; `null` = unrestricted. */
@@ -70,20 +99,79 @@ const toTargetViews = (
   )
 }
 
+const isOpen = (status: TaskModel["status"]) =>
+  status === "todo" || status === "in_progress"
+
+const taskControlIndicators = (task: {
+  open: boolean
+  controlled: boolean
+  waiting: boolean
+  pastDue: boolean
+  needsNewDue: boolean
+}) => ({
+  controlled: task.open && task.controlled,
+  risk: task.open && task.waiting && task.pastDue,
+  executorOverdue:
+    task.open && !task.waiting && task.pastDue && !task.needsNewDue,
+})
+
+export const toTaskRequestView = (
+  request: TaskRequestModel | undefined,
+): TaskRequestView | null => {
+  if (!request || request.phase === "resolved") {
+    return null
+  }
+  return {
+    id: request.id,
+    revision: request.revision,
+    kind: request.kind,
+    phase: request.phase,
+    requesterUserId: request.requesterUserId,
+    reviewerUserId: request.reviewerUserId,
+    respondBy: request.respondBy,
+    warningAt: request.warningAt,
+  }
+}
+
 export const toTaskView = (
   task: TaskWithRelations,
   visibility: TaskTargetVisibility,
+  request?: TaskRequestModel,
+  asOf: Date = new Date(),
 ): TaskView => {
   const {
     watchers,
     targets,
     remindedAt: _remindedAt,
     overdueNotifiedAt: _overdueNotifiedAt,
+    executionOverdueMs: _executionOverdueMs,
+    executionAccountedAt: _executionAccountedAt,
+    executionHistoryIncomplete: _executionHistoryIncomplete,
     ...fields
   } = task
+  const current = toTaskRequestView(request)
+  const waiting = current?.phase === "waiting"
+  const pastDue = Boolean(task.dueAt && task.dueAt < asOf)
+  const indicators = taskControlIndicators({
+    open: isOpen(task.status),
+    controlled: task.requiresReview,
+    waiting,
+    pastDue,
+    needsNewDue: task.needsNewDue,
+  })
   return {
     ...fields,
+    commentCount: 0,
+    rescheduleCount: 0,
+    initialDueAt: task.dueAt,
+    channel: null,
     watcherUserIds: watchers.map((watcher) => watcher.userId),
     targets: toTargetViews(targets, visibility),
+    request: current,
+    reviewerUserId: current?.reviewerUserId ?? null,
+    respondBy: current?.respondBy ?? null,
+    risk: indicators.risk,
+    needsClarification: current?.phase === "clarification",
+    executorOverdue: indicators.executorOverdue,
   }
 }

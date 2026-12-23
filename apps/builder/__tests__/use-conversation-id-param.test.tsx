@@ -68,6 +68,18 @@ describe("useConversationIdParam", () => {
     expect(navigation.replace).not.toHaveBeenCalled()
   })
 
+  test("switching chats clears the selected task without losing unrelated filters", () => {
+    navigation.searchParams = new URLSearchParams(
+      "filter=unread&conversationId=1&task=42",
+    )
+    act(() => root.render(<ConversationIdControls />))
+    act(() => container.querySelector("button")?.click())
+    expect(window.location.search).toBe(
+      "?filter=unread&conversationId=conversation-2",
+    )
+    expect(navigation.replace).not.toHaveBeenCalled()
+  })
+
   test("clears the conversation id without routing", () => {
     navigation.searchParams = new URLSearchParams(
       "filter=unread&conversationId=conversation-2",

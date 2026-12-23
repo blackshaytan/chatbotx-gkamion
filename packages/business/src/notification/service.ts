@@ -9,6 +9,7 @@ import type { TaskDueNotificationRow } from "@chatbotx.io/database/repositories"
 import {
   chatRepository,
   notificationRepository,
+  taskNotificationOutboxRepository,
   taskRepository,
   workspaceMemberRepository,
 } from "@chatbotx.io/database/repositories"
@@ -18,7 +19,12 @@ import { validationException } from "../errors"
 import { logger } from "../logger"
 import type { TaskActor } from "../task/actor"
 import { actorLabel, actorUserId } from "../task/actor"
-import { listAssigneeUserIds } from "../task/notifications"
+import {
+  listAssigneeUserIds,
+  notificationTypeForOutboxKind,
+  requestIdFromOutboxEventKey,
+  resolveOutboxRecipientIds,
+} from "../task/notifications"
 import { emitNotificationsCreated } from "./listeners"
 import {
   isTaskNotificationEnabled,
@@ -314,7 +320,12 @@ class NotificationService extends BaseService {
     batchSize: number
     maxBatches: number
     guard: (workspaceId: string, fn: () => Promise<void>) => Promise<void>
-  }): Promise<{ reminders: number; overdue: number }> {
+  }): Promise<{
+    reminders: number
+    overdue: number
+    requestOverdue: number
+    delivered: number
+  }> {
     const { now, batchSize, maxBatches, guard } = input
     let reminders = 0
     for (let batch = 0; batch < maxBatches; batch++) {
@@ -370,7 +381,168 @@ class NotificationService extends BaseService {
       }
     }
 
-    return { reminders, overdue }
+    let requestOverdue = 0
+    for (let batch = 0; batch < maxBatches; batch++) {
+      const claimed =
+        await taskNotificationOutboxRepository.claimOverdueRequests({
+          now,
+          limit: batchSize,
+        })
+      if (claimed.length === 0) {
+        break
+      }
+      requestOverdue += claimed.length
+      if (claimed.length < batchSize) {
+        break
+      }
+    }
+
+    let delivered = 0
+    for (let batch = 0; batch < maxBatches; batch++) {
+      const pending =
+        await taskNotificationOutboxRepository.listPendingEventKeys({
+          limit: batchSize,
+        })
+      if (pending.length === 0) {
+        break
+      }
+      for (const item of pending) {
+        await guard(item.workspaceId, async () => {
+          try {
+            delivered += await this.deliverTaskOutboxEvent({
+              workspaceId: item.workspaceId,
+              eventKey: item.eventKey,
+              now,
+            })
+          } catch (err) {
+            logger.error(
+              { err, eventKey: item.eventKey, workspaceId: item.workspaceId },
+              "Failed to deliver task outbox notification",
+            )
+          }
+        })
+      }
+      if (pending.length < batchSize) {
+        break
+      }
+    }
+
+    return { reminders, overdue, requestOverdue, delivered }
+  }
+
+  private async deliverTaskOutboxEvent(input: {
+    workspaceId: string
+    eventKey: string
+    now: Date
+  }): Promise<number> {
+    const inserted = await db.transaction(async (tx) => {
+      const rows = await taskNotificationOutboxRepository.lockPendingByEvent({
+        workspaceId: input.workspaceId,
+        eventKey: input.eventKey,
+        tx,
+      })
+      if (rows.length === 0) {
+        return []
+      }
+      const first = rows[0]
+      if (!first) {
+        return []
+      }
+      const task = await taskRepository.findById({
+        workspaceId: input.workspaceId,
+        id: first.taskId,
+        tx,
+        forUpdate: true,
+      })
+      const type = notificationTypeForOutboxKind(first.kind)
+      const requestId = requestIdFromOutboxEventKey(input.eventKey)
+      const request = requestId
+        ? await taskNotificationOutboxRepository.findRequest({
+            workspaceId: input.workspaceId,
+            requestId,
+            tx,
+          })
+        : null
+      const assigneeUserIds = task
+        ? await listAssigneeUserIds({
+            workspaceId: input.workspaceId,
+            assigneeUserId: task.assigneeUserId,
+            assigneeTeamId: task.assigneeTeamId,
+            tx,
+          })
+        : []
+      const recipientIds = task
+        ? resolveOutboxRecipientIds({
+            kind: first.kind,
+            storedRecipientIds: rows.map((row) => row.recipientUserId),
+            assigneeUserIds,
+            request: request
+              ? {
+                  phase: request.phase,
+                  reviewerUserId: request.reviewerUserId,
+                  requesterUserId: request.requesterUserId,
+                }
+              : null,
+          })
+        : []
+      const memberUserIds = new Set(
+        await taskRepository.listMemberUserIds({
+          workspaceId: input.workspaceId,
+          userIds: recipientIds,
+          tx,
+        }),
+      )
+      const validRecipientIds = recipientIds.filter((userId) =>
+        memberUserIds.has(userId),
+      )
+      let created: { id: string; userId: string }[] = []
+      if (task && type && validRecipientIds.length > 0) {
+        const prefsRows =
+          await workspaceMemberRepository.listNotificationTypesByUserIds({
+            workspaceId: input.workspaceId,
+            userIds: validRecipientIds,
+            tx,
+          })
+        const prefsByUser = new Map(
+          prefsRows.map((row) => [row.userId, row.notificationTypes]),
+        )
+        const notifyRows = validRecipientIds
+          .filter((userId) =>
+            isTaskNotificationEnabled(prefsByUser.get(userId) ?? {}, type),
+          )
+          .map((userId) => ({
+            workspaceId: input.workspaceId,
+            userId,
+            type,
+            entityType: "task" as const,
+            entityId: task.id,
+            payload: {
+              taskTitle: task.title,
+              actorUserId: null,
+              actorLabel: null,
+              excerpt: null,
+            },
+          }))
+        if (notifyRows.length > 0) {
+          created = (
+            await notificationRepository.insertMany({ rows: notifyRows, tx })
+          ).map((row) => ({ id: row.id, userId: row.userId }))
+        }
+      }
+      await taskNotificationOutboxRepository.markDelivered({
+        ids: rows.map((row) => row.id),
+        now: input.now,
+        tx,
+      })
+      return created
+    })
+    if (inserted.length > 0) {
+      emitNotificationsCreated({
+        workspaceId: input.workspaceId,
+        notifications: inserted,
+      })
+    }
+    return inserted.length
   }
 
   async deleteForTask(input: {
@@ -394,6 +566,14 @@ class NotificationService extends BaseService {
   }
 
   async notifyTaskReminder(task: TaskDueNotificationRow): Promise<void> {
+    if (
+      await taskNotificationOutboxRepository.isExecutionNoticePaused({
+        workspaceId: task.workspaceId,
+        taskId: task.id,
+      })
+    ) {
+      return
+    }
     const assigneeUserIds = await listAssigneeUserIds({
       workspaceId: task.workspaceId,
       assigneeUserId: task.assigneeUserId,
@@ -411,6 +591,14 @@ class NotificationService extends BaseService {
   }
 
   async notifyTaskOverdue(task: TaskDueNotificationRow): Promise<void> {
+    if (
+      await taskNotificationOutboxRepository.isExecutionNoticePaused({
+        workspaceId: task.workspaceId,
+        taskId: task.id,
+      })
+    ) {
+      return
+    }
     const assigneeUserIds = await listAssigneeUserIds({
       workspaceId: task.workspaceId,
       assigneeUserId: task.assigneeUserId,

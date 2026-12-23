@@ -9273,7 +9273,14 @@
       "taskReminder": "Reminder for “{task}”",
       "taskOverdue": "Task “{task}” is overdue",
       "chatMessage": "New message from {actor}",
-      "chatMessages": "{count} new messages from {actor}"
+      "chatMessages": "{count} new messages from {actor}",
+      "taskRequestAssigned": "You were assigned a request for “{task}”",
+      "taskRequestTaken": "Responsibility for a request on “{task}” changed",
+      "taskRequestOverdue": "The response to a request on “{task}” is overdue",
+      "taskRequestAnswered": "A request on “{task}” was answered",
+      "taskRequestClarification": "A request on “{task}” needs clarification",
+      "taskRequestSupplement": "A request on “{task}” was supplemented",
+      "taskIntervention": "A manager updated “{task}”"
     },
     "settings": {
       "title": "Notification settings",
@@ -9311,6 +9318,34 @@
       "chatMessage": {
         "label": "Chat messages",
         "description": "When a chat participant sends a message."
+      },
+      "taskRequestAssigned": {
+        "label": "Request assignments",
+        "description": "When a review or decision request is assigned to you."
+      },
+      "taskRequestTaken": {
+        "label": "Request responsibility",
+        "description": "When a request is taken or handed to another reviewer."
+      },
+      "taskRequestOverdue": {
+        "label": "Overdue responses",
+        "description": "When a waiting request passes its response deadline."
+      },
+      "taskRequestAnswered": {
+        "label": "Request answers",
+        "description": "When a reviewer answers your request or returns a result."
+      },
+      "taskRequestClarification": {
+        "label": "Clarification requests",
+        "description": "When a reviewer asks you to clarify a request."
+      },
+      "taskRequestSupplement": {
+        "label": "Request supplements",
+        "description": "When a manager adds details to a waiting request."
+      },
+      "taskIntervention": {
+        "label": "Manager interventions",
+        "description": "When a manager changes assignment, deadline, priority, or control."
       }
     }
   },
@@ -9339,6 +9374,7 @@
     "due": {
       "overdue": "Overdue",
       "today": "Today",
+      "tomorrow": "Amanhã",
       "week": "This week",
       "none": "No due date"
     },
@@ -9353,6 +9389,30 @@
       "contact": "Contact",
       "conversation": "Conversation",
       "createdBy": "Created by"
+    },
+    "views": {
+      "queue": "Fila",
+      "list": "Lista",
+      "noChat": "Sem conversa",
+      "reschedules": "Reagendamentos",
+      "comments": "Comentários",
+      "back": "Voltar às tarefas",
+      "control": "Control"
+    },
+    "workflow": {
+      "reschedule": "Reagendar",
+      "reason": "Motivo",
+      "noAnswer": "Sem resposta",
+      "supplier": "Aguardando fornecedor",
+      "quote": "Proposta enviada",
+      "contacted": "Cliente contatado",
+      "correct": "Corrigir resultado",
+      "correction": "Correção",
+      "reminderPast": "Escolha um lembrete futuro ou desative-o.",
+      "reminderRemoved": "O lembrete vinculado será removido.",
+      "details": "Mais detalhes",
+      "min15": "Em 15 min",
+      "hour1": "Em 1 hora"
     },
     "flowStep": {
       "variablesHint": "Você pode usar variáveis do contato",
@@ -9403,8 +9463,30 @@
     "feed": {
       "placeholder": "Write a comment...",
       "empty": "No comments yet",
+      "control": {
+        "title": "Supervisão",
+        "enabled": "Revisão obrigatória",
+        "disabled": "Revisão opcional",
+        "explain": "Explicação solicitada",
+        "reopen": "Tarefa reaberta"
+      },
+      "requests": {
+        "needsReviewer": "Transferida ao proprietário. Outro supervisor deve revisar a solicitação.",
+        "redirect": "Solicitação transferida ao proprietário",
+        "title": "Solicitação",
+        "review": "Enviado para revisão",
+        "decision": "Decisão solicitada",
+        "claim": "Solicitação assumida",
+        "clarify": "Esclarecimento solicitado",
+        "supplement": "Esclarecimento enviado",
+        "approved": "Proposta aprovada",
+        "declined": "Proposta recusada",
+        "accepted": "Resultado aceito",
+        "rework": "Devolvido para correção"
+      },
       "system": {
         "created": "Task created",
+        "result": "Resultado da tarefa",
         "status": "Status changed from {from} to {to}",
         "due": "Due date changed from {from} to {to}",
         "assignee": "Assignee changed from {from} to {to}",
@@ -9452,6 +9534,117 @@
       "description": "The task will not be saved.",
       "stay": "Keep editing",
       "close": "Close"
+    },
+    "request": {
+      "waiting": "Waiting for a supervisor",
+      "waitingList": "Waiting for a reply",
+      "review": "Review",
+      "decision": "Decision",
+      "clarification": "Needs clarification",
+      "none": "No request",
+      "state": "Approval",
+      "claim": "Claim request",
+      "supplement": "Add clarification",
+      "submitReview": "Send for review",
+      "submitDecision": "Request a decision",
+      "reviewer": "Supervisor",
+      "respondBy": "Reply by",
+      "warning": "Reply due soon",
+      "overdue": "Reply overdue",
+      "risk": "The deadline passed while waiting",
+      "noReviewer": "No supervisor is available. The text is kept.",
+      "originalDue": "Original due date",
+      "needsNewDue": "Set a new due date after waiting",
+      "conflict": "The request changed. The latest state is shown.",
+      "question": "Question",
+      "replies": {
+        "accepted": "Accept result",
+        "rework": "Return for rework",
+        "approved": "Approve",
+        "declined": "Decline",
+        "clarify": "Ask for clarification"
+      }
+    },
+    "control": {
+      "title": "Control",
+      "metrics": {
+        "review": "In review",
+        "decision": "Decision needed",
+        "executorOverdue": "Overdue",
+        "controlled": "On control",
+        "responseOverdue": "Response overdue",
+        "open": "Open",
+        "inProgress": "In progress",
+        "withoutDue": "No due date",
+        "waiting": "Waiting",
+        "doneToday": "Done today",
+        "lastAction": "Last action",
+        "repeatedMoves": "Repeated reschedules",
+        "returned": "Returned",
+        "unclaimed": "Unclaimed by team"
+      },
+      "performance": "People and teams",
+      "employee": "Person or team",
+      "activity": "Activity feed",
+      "items": "Matching tasks",
+      "empty": "No records",
+      "lostAccess": "Control access is gone. Your tasks are open.",
+      "intervene": "Intervene",
+      "from": "Previous",
+      "to": "New",
+      "unassigned": "Unassigned",
+      "comment": "Comment",
+      "grant": "Manage tasks",
+      "grantHint": "This member can supervise tasks and answer requests. Contact and chat access stay the same.",
+      "revokeHint": "After revoke, this supervisor's pending requests move to the owner.",
+      "grantSave": "Save supervision right",
+      "days": {
+        "sun": "Sun",
+        "mon": "Mon",
+        "tue": "Tue",
+        "wed": "Wed",
+        "thu": "Thu",
+        "fri": "Fri",
+        "sat": "Sat"
+      },
+      "schedule": {
+        "title": "Schedules and response norm",
+        "timezone": "Timezone: {timezone}",
+        "manager": "Managers",
+        "supervisor": "Supervisors",
+        "warningMinutes": "Warning, working minutes",
+        "responseMinutes": "Response time, working minutes",
+        "off": "Day off",
+        "start": "Start",
+        "end": "End",
+        "save": "Save schedule",
+        "preview": "Expected supervisor reply",
+        "previewHint": "Examples from the supervisor working calendar.",
+        "previewError": "The current schedule cannot compute a reply date.",
+        "previewMon1400": "Monday 14:00",
+        "previewFri1730": "Friday 17:30",
+        "previewFri1830": "Friday 18:30",
+        "previewSat1200": "Saturday 12:00"
+      },
+      "actions": {
+        "assign": "Reassign",
+        "priority": "Change priority",
+        "reschedule": "Change due date",
+        "explain": "Ask for an explanation",
+        "control": "Change review requirement",
+        "enableControl": "Require review before completion",
+        "disableControl": "Stop requiring review",
+        "reopen": "Reopen"
+      },
+      "token": {
+        "bind": "Bind to member",
+        "bindHint": "Only a named non-default token whose only scope is tasks can represent a member.",
+        "unbind": "Unbind and disable token",
+        "unbindHint": "Unbinding disables this token. It stops working and does not fall back to another member.",
+        "member": "Member",
+        "unbound": "Not bound",
+        "save": "Bind"
+      }
     }
   }
 }

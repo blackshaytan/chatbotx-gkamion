@@ -1,4 +1,8 @@
-import { resolveTenantSettings, type TaskView } from "@chatbotx.io/business"
+import {
+  type QueuePage,
+  resolveTenantSettings,
+  type TaskView,
+} from "@chatbotx.io/business"
 
 export type TaskViewWithUrl = TaskView & { url: string }
 
@@ -20,4 +24,27 @@ export const withTaskUrls = async (
 ): Promise<TaskViewWithUrl[]> => {
   const { appUrl } = await resolveTenantSettings({ workspaceId })
   return views.map((view) => ({ ...view, url: buildTaskUrl(appUrl, view) }))
+}
+
+export const withQueueUrls = async (workspaceId: string, queue: QueuePage) => {
+  const { appUrl } = await resolveTenantSettings({ workspaceId })
+  return {
+    ...queue,
+    groups: queue.groups.map((group) => ({
+      ...group,
+      data: group.data.map((view) => ({
+        ...view,
+        url: buildTaskUrl(appUrl, view),
+      })),
+    })),
+    ...(queue.waiting && {
+      waiting: {
+        ...queue.waiting,
+        data: queue.waiting.data.map((view) => ({
+          ...view,
+          url: buildTaskUrl(appUrl, view),
+        })),
+      },
+    }),
+  }
 }

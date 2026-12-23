@@ -1,6 +1,7 @@
 "use client"
 
 import { usePathname, useSearchParams } from "next/navigation"
+import { changeConversation } from "@/features/tasks/lib/task-navigation"
 
 /**
  * Reads and writes the `conversationId` query param that deep-links the
@@ -24,25 +25,23 @@ export function useConversationIdParam() {
   const pathname = usePathname()
   const searchParams = useSearchParams()
 
-  const set = (conversationId: string) => {
-    const params = new URLSearchParams(searchParams.toString())
-    params.set("conversationId", conversationId)
-    window.history.replaceState(null, "", `${pathname}?${params.toString()}`)
-  }
-
-  const clear = () => {
-    const params = new URLSearchParams(searchParams.toString())
-    if (!params.has("conversationId")) {
+  const update = (conversationId: string | null) => {
+    const current = searchParams.toString()
+    const queryString = changeConversation(current, conversationId)
+    if (current === queryString) {
       return
     }
-    params.delete("conversationId")
-    const queryString = params.toString()
+    // Let Next copy its own internal keys so useSearchParams gets the change.
+    const origin = window.history.state?.taskOrigin
     window.history.replaceState(
-      null,
+      origin ? { taskOrigin: origin } : null,
       "",
       queryString ? `${pathname}?${queryString}` : pathname,
     )
   }
 
-  return { set, clear }
+  return {
+    set: (conversationId: string) => update(conversationId),
+    clear: () => update(null),
+  }
 }

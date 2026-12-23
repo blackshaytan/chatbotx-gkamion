@@ -152,6 +152,7 @@ import { spreadsheetRelations } from "./spreadsheet"
 import { tagRelations } from "./tag"
 import { tagChannelRelations } from "./tag-channel"
 import { taskRelations } from "./task"
+import { taskControlRelations } from "./task-control"
 import { telegramChatRelations } from "./telegram-chat"
 import { templateRelations } from "./template"
 import { templateInstallationRelations } from "./template-installation"
@@ -192,6 +193,7 @@ export const relations = {
   ...contactInboxPostRelations,
   ...tagRelations,
   ...taskRelations,
+  ...taskControlRelations,
   ...templateRelations,
   ...templateInstallationRelations,
   ...templateInstalledResourceRelations,

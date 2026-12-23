@@ -1,4 +1,7 @@
-import type { TaskSystemEvent } from "@chatbotx.io/database/partials"
+import {
+  TASK_LIMITS,
+  type TaskSystemEvent,
+} from "@chatbotx.io/database/partials"
 import type { TaskUpdate } from "@chatbotx.io/database/repositories"
 import type { TaskModel } from "@chatbotx.io/database/types"
 import { validationException } from "../errors"
@@ -47,6 +50,65 @@ export const assertRemindBeforeDue = (
       "Reminder must not be later than the due date",
     )
   }
+}
+
+export const normalizeResult = (text: string): string | null =>
+  text.trim() || null
+
+export const requireTaskText = (
+  field: "result" | "reason" | "text",
+  value?: string,
+) => {
+  const text = normalizeResult(value ?? "")
+  if (!text || text.length > TASK_LIMITS.maxCommentLength) {
+    throw validationException(
+      field,
+      `Expected 1–${TASK_LIMITS.maxCommentLength} characters`,
+    )
+  }
+  return text
+}
+
+export const shiftReminder = (
+  oldDue: Date | null,
+  reminder: Date | null,
+  next: Date | null,
+) =>
+  oldDue && reminder && next
+    ? new Date(next.getTime() - (oldDue.getTime() - reminder.getTime()))
+    : null
+
+export const prepareTaskPatch = (
+  task: Pick<TaskState, "dueAt" | "remindAt">,
+  patch: TaskPatch,
+  now: Date,
+  reason?: string,
+): TaskPatch => {
+  const { dueAt } = patch
+  if (dueAt === undefined || sameInstant(task.dueAt, dueAt)) {
+    if (patch.remindAt !== undefined) {
+      assertRemindBeforeDue(patch.remindAt, task.dueAt)
+    }
+    return patch
+  }
+  if (reason !== undefined || (task.dueAt && (!dueAt || task.dueAt < now))) {
+    requireTaskText("reason", reason)
+  }
+  let remindAt = patch.remindAt
+  if (task.dueAt && task.remindAt && (!dueAt || remindAt === undefined)) {
+    remindAt = shiftReminder(task.dueAt, task.remindAt, dueAt)
+  }
+  if (remindAt && remindAt <= now) {
+    throw validationException(
+      "remindAt",
+      "Choose a future reminder or turn it off",
+    )
+  }
+  assertRemindBeforeDue(
+    remindAt === undefined ? task.remindAt : remindAt,
+    dueAt,
+  )
+  return remindAt === undefined ? patch : { ...patch, remindAt }
 }
 
 /** Only the columns that actually change, plus the flags they reset. */

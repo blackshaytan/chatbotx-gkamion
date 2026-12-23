@@ -15,7 +15,10 @@ import { BaseService } from "../base.service"
 import { ChatbotXException } from "../errors"
 import { logger } from "../logger"
 import { workspaceService } from "../workspace/service"
+import { workspaceApiTokenCacheTag } from "./cache-tag"
 import { generateWorkspaceToken } from "./credentials"
+
+export { workspaceApiTokenCacheTag } from "./cache-tag"
 
 export const MAX_WORKSPACE_API_TOKENS = 10
 
@@ -26,9 +29,6 @@ export const MAX_WORKSPACE_API_TOKENS = 10
 // withCache skips null/undefined results — so token-guessing floods still
 // hit the DB every time; the pre-auth IP rate limiter is the defense there.
 const WORKSPACE_API_TOKEN_CACHE_TTL_SECONDS = 300
-
-export const workspaceApiTokenCacheTag = (workspaceId: string) =>
-  `workspace-api-tokens:${workspaceId}`
 
 class WorkspaceApiTokenService extends BaseService {
   async findWorkspaceByTokenHash(props: {

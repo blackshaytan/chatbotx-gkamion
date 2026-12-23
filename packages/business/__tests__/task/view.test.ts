@@ -19,6 +19,11 @@ const task = {
   completedAt: null,
   remindedAt: null,
   overdueNotifiedAt: null,
+  requiresReview: false,
+  executionOverdueMs: 0,
+  executionAccountedAt: null,
+  executionHistoryIncomplete: true,
+  needsNewDue: false,
   createdAt: new Date("2026-10-23T00:00:00Z"),
   updatedAt: new Date("2026-10-23T00:00:00Z"),
   watchers: [{ userId: "u-1" }],
@@ -65,6 +70,47 @@ describe("toTaskView", () => {
     ])
     expect(view).not.toHaveProperty("remindedAt")
     expect(view).not.toHaveProperty("overdueNotifiedAt")
+    expect(view.requiresReview).toBe(false)
+    expect(view.needsNewDue).toBe(false)
+    expect(view.request).toBeNull()
+    expect(view.risk).toBe(false)
+  })
+
+  test("waiting past the deadline is a risk, not an executor overdue", () => {
+    const asOf = new Date("2026-10-24T00:00:00Z")
+    const view = toTaskView(
+      { ...task, dueAt: new Date("2026-10-23T00:00:00Z"), status: "todo" },
+      null,
+      {
+        id: "r-1",
+        workspaceId: "ws-1",
+        taskId: "t-1",
+        kind: "review",
+        phase: "waiting",
+        requesterUserId: "u-1",
+        reviewerUserId: "u-owner",
+        revision: 1,
+        waitingSince: asOf,
+        elapsedMs: 0,
+        warningAt: asOf,
+        respondBy: asOf,
+        overdueNotifiedAt: null,
+        calendarSnapshot: {
+          timezone: "UTC",
+          week: [],
+          warningMinutes: 60,
+          responseMinutes: 120,
+        },
+        resolvedAt: null,
+        outcome: null,
+        createdAt: asOf,
+        updatedAt: asOf,
+      },
+      asOf,
+    )
+    expect(view.risk).toBe(true)
+    expect(view.executorOverdue).toBe(false)
+    expect(view.reviewerUserId).toBe("u-owner")
   })
 
   test("a member limited to assigned contacts gets hidden targets", () => {
