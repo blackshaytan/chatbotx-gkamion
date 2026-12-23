@@ -145,6 +145,12 @@ vi.mock("../../src/smart-delay/service", () => ({
   },
 }))
 
+// conversationService imports aiAgentService, which loads tagService and
+// ads-conversion schema. The schema mock above is intentionally partial.
+vi.mock("../../src/ai-agent/service", () => ({
+  aiAgentService: { findDefault: vi.fn() },
+}))
+
 vi.mock("../../src/user/service", () => ({
   userService: { findNameAndEmail: mocks.findNameAndEmail },
 }))
