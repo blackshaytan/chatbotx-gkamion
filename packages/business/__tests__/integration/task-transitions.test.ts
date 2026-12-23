@@ -7,6 +7,8 @@ import {
   taskRequestRepository,
 } from "@chatbotx.io/database/repositories"
 import {
+  contactModel,
+  conversationModel,
   inboxTeamMemberModel,
   inboxTeamModel,
   internalMessageModel,
@@ -15,6 +17,7 @@ import {
   taskModel,
   taskNotificationOutboxModel,
   taskRequestModel,
+  taskTargetModel,
   userModel,
   workspaceMemberModel,
   workspaceModel,
@@ -1379,6 +1382,162 @@ describe.skipIf(!canRunTaskTransitionDbTests())(
       expect(dbReopened?.status).toBe("in_progress")
       expect(dbReopened?.completedAt).toBeNull()
       expect(dbReopened?.dueAt).toEqual(futureDue)
+    })
+
+    test("voluntary review returns, resubmits and accepts without a linked conversation", async () => {
+      const { taskId } = await createTaskFixture()
+      await db
+        .update(taskModel)
+        .set({ assigneeUserId: member1Id, assigneeTeamId: null })
+        .where(eq(taskModel.id, taskId))
+
+      const { request: first } = await taskRequestService.submit({
+        principal: principal(member1Id),
+        id: taskId,
+        kind: "review",
+        text: "Please review the quote",
+        reviewerUserId: ownerId,
+      })
+      const futureDue = new Date(Date.now() + 7 * 24 * 60 * 60_000)
+      const { request: reworked, task: reworkTask } =
+        await taskRequestService.reply({
+          id: taskId,
+          requestId: first.id,
+          revision: first.revision,
+          principal: principal(ownerId),
+          reply: "rework",
+          text: "Add the delivery date",
+          dueAt: futureDue,
+        })
+      expect(reworked.outcome).toBe("rework")
+      expect(reworkTask.status).toBe("in_progress")
+
+      const { request: second } = await taskRequestService.submit({
+        principal: principal(member1Id),
+        id: taskId,
+        kind: "review",
+        text: "Delivery date added",
+        reviewerUserId: ownerId,
+      })
+      expect(second.id).not.toBe(first.id)
+
+      const { request: accepted, task: doneTask } =
+        await taskRequestService.reply({
+          id: taskId,
+          requestId: second.id,
+          revision: second.revision,
+          principal: principal(ownerId),
+          reply: "accepted",
+          text: "Accepted",
+        })
+      expect(accepted.outcome).toBe("accepted")
+      expect(doneTask.status).toBe("done")
+    })
+
+    test("controlled decision clarifies, declines and then accepts a later review", async () => {
+      const { taskId } = await createTaskFixture()
+      const contactId = createId()
+      const conversationId = createId()
+      await db.insert(contactModel).values({
+        id: contactId,
+        workspaceId,
+        firstName: "Hidden",
+      })
+      await db.insert(conversationModel).values({
+        id: conversationId,
+        workspaceId,
+        contactId,
+        assignedUserId: ownerId,
+      })
+      await db.insert(taskTargetModel).values({
+        taskId,
+        conversationId,
+      })
+      await db
+        .update(taskModel)
+        .set({
+          assigneeUserId: member1Id,
+          assigneeTeamId: null,
+          requiresReview: true,
+        })
+        .where(eq(taskModel.id, taskId))
+
+      const hiddenView = await taskService.get({
+        workspaceId,
+        id: taskId,
+        accessScope: { restrictToAssignedUserId: member1Id },
+      })
+      expect(hiddenView.targets).toEqual([
+        {
+          type: "conversation",
+          id: null,
+          hidden: true,
+          label: null,
+        },
+      ])
+
+      await expect(
+        taskService.complete({
+          workspaceId,
+          id: taskId,
+          actor: { kind: "user", userId: member1Id, isOwner: false },
+          result: "Cannot close a controlled task",
+        }),
+      ).rejects.toMatchObject({ httpStatusCode: 409 })
+
+      const { request: decision } = await taskRequestService.submit({
+        principal: principal(member1Id),
+        id: taskId,
+        kind: "decision",
+        text: "Can we offer a discount?",
+        reviewerUserId: ownerId,
+      })
+      const { request: clarified } = await taskRequestService.reply({
+        id: taskId,
+        requestId: decision.id,
+        revision: decision.revision,
+        principal: principal(ownerId),
+        reply: "clarify",
+        text: "Which customer and amount?",
+      })
+      expect(clarified.phase).toBe("clarification")
+
+      const { request: supplemented } = await taskRequestService.supplement({
+        id: taskId,
+        requestId: clarified.id,
+        revision: clarified.revision,
+        principal: principal(member1Id),
+        text: "Customer A, 5 percent",
+      })
+      const { request: declined, task: afterDecision } =
+        await taskRequestService.reply({
+          id: taskId,
+          requestId: supplemented.id,
+          revision: supplemented.revision,
+          principal: principal(ownerId),
+          reply: "declined",
+          text: "Keep the listed price",
+        })
+      expect(declined.outcome).toBe("declined")
+      expect(afterDecision.status).toBe("in_progress")
+      expect(afterDecision.requiresReview).toBe(true)
+
+      const { request: review } = await taskRequestService.submit({
+        principal: principal(member1Id),
+        id: taskId,
+        kind: "review",
+        text: "Quoted the listed price",
+        reviewerUserId: ownerId,
+      })
+      const { task: acceptedTask } = await taskRequestService.reply({
+        id: taskId,
+        requestId: review.id,
+        revision: review.revision,
+        principal: principal(ownerId),
+        reply: "accepted",
+        text: "Accepted",
+      })
+      expect(acceptedTask.status).toBe("done")
     })
   },
 )

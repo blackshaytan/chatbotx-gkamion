@@ -1,10 +1,10 @@
 # Staff tasks
 
-Workspace members, API tokens (for example the Hermes agent) and, later, flows assign tasks to members or teams. Design: `docs/superpowers/specs/2026-10-17-team-tasks-design.md`.
+Workspace members, API tokens (for example the Hermes agent) and, later, flows assign tasks to members or teams. Design: `docs/superpowers/specs/2026-10-17-team-tasks-design.md` and `docs/superpowers/specs/2026-12-20-tasks-manager-queue-design.md`.
 
 ## Data
 
-- `Task` — title, description, status (`todo`, `in_progress`, `done`, `canceled`), priority (`low` … `urgent`), due date, reminder, one assignee (member **or** team), creator (`createdBySource` = `user` | `flow` | `api`, `createdByLabel` for tokens and flows).
+- `Task` — title, description, status (`todo`, `in_progress`, `done`, `canceled`), priority (`low` … `urgent`), due date, reminder, one assignee (member **or** team), creator (`createdBySource` = `user` | `flow` | `api`, `createdByLabel` for tokens and flows). `requiresReview` is independent of status: a controlled task stays open until a supervisor accepts the result.
 - `TaskWatcher` — members who follow the task. The author and a member assignee are added automatically.
 - `TaskTarget` — links to a contact, a conversation, a client message (one per row). `messageId` has no foreign key (`Message` is sharded); it is accepted only with its `conversationId`.
 - `InternalThread` / `InternalThreadMember` / `InternalMessage` — the task feed: comments and `system` events for changes of status, due date, assignee and priority, plus results and corrections. A result or deadline reason uses the system message's `text`; it is not an editable comment.
@@ -15,7 +15,8 @@ Workspace members, API tokens (for example the Hermes agent) and, later, flows a
 ## Rules
 
 - Everyone in the workspace sees every task. A member restricted to assigned contacts sees links to other contacts as `{ hidden: true }`.
-- Author, assignee (or any member of the assignee team) and the owner may change a task. Only the author, the workspace owner, and a member with the `superAdmin` permission may delete it. The task card hides **Delete task** for everyone else. API tokens and flows act with workspace authority.
+- Author, assignee (or any member of the assignee team) and the owner may change a task. Only the author, the workspace owner, and a member with the `superAdmin` permission may delete it. The task card hides **Delete task** for everyone else. An unbound API token and a flow act with workspace authority. A token bound to a member acts as that member. Supervision is not implied by `superAdmin`, a support session, team membership or an unbound token.
+- Work status, mandatory review and the current request are separate. `todo` / `in_progress` / `done` / `canceled` stay the work status. **On review** and **Needs a decision** are waiting states, not `done`. Clarification returns the task to the ordinary queue with **Needs clarification**. Mandatory review alone does not mean the task is waiting.
 - Removing a member from the workspace, or deleting a team, hands their tasks to the workspace owner with a `system` feed entry.
 - Due filters `today` / `tomorrow` / `week` and queue groups use the workspace time zone.
 - Queue deadline groups exclude tasks waiting for a supervisor. Those tasks are returned in a separate `waiting` page, independent of the deadline. A request in clarification stays in the ordinary groups. The unfiltered list still includes every task. Supervisor counters (`review`, `decision`, `executorOverdue`, `controlled`, `responseOverdue`) may overlap and are not added together. A team task is counted on the team, not on each member.
@@ -42,7 +43,9 @@ Workspace members, API tokens (for example the Hermes agent) and, later, flows a
 
 Signed-in staff use the session `tasksAPI` router (same service methods as the public API, plus `unreadCount` and `markRead`). Tabs map to list filters: **Mine** → `assigneeUserId` (current member), **Created by me** → `createdByUserId`, **Watching** → `watcherUserId`, **My teams** → `teamMemberUserId`, **All** → no tab filter. Additional filters: status (including `open`), priority, due (`overdue`, `today`, `tomorrow`, `week`, `none`), assignee, contact, conversation.
 
-- **Tasks page** — `/space/[workspaceId]/tasks` opens **Queue → Mine**. Four groups show all overdue tasks, the rest of today, tomorrow, and tasks without a deadline. Each group pages independently (50 per page); its count is the full total. On mobile, select a group above the cards. Tasks without a visible conversation have dashed borders. **All** on a group opens the matching `bucket` in **List** without stale search, status, priority, assignee or due filters.
+- **Tasks page** — `/space/[workspaceId]/tasks` opens **Queue → Mine**. Four groups show all overdue tasks, the rest of today, tomorrow, and tasks without a deadline. Each group pages independently (50 per page); its count is the full total. On mobile, select a group above the cards. Tasks without a visible conversation have dashed borders. **All** on a group opens the matching `bucket` in **List** without stale search, status, priority, assignee or due filters. Waiting requests sit above the columns with the reviewer, response deadline and client-risk flag. A clarification stays in the ordinary groups with **Supplement the question**.
+- **Control** — `?view=control` is shown only when the server grants supervision. Four counters (**On review**, **Needs a decision**, **Overdue**, **On control**) plus a separate **Response overdue** counter open the matching records. The counters may overlap and are not added together. Employee and team rows, problem filters and the activity feed use the same metrics. A lost grant drops the cached control data and returns the member to **Mine**.
+- **Review and decision** — every **Done** path opens the shared result form. An ordinary task may complete or submit a voluntary review. A controlled task may only submit a review. **Request a decision** asks a chosen reviewer; if none is available the form keeps the text and explains why. Supervisors accept or return a review, and approve, decline or clarify a decision. **Take request** is distinct from **Take task**. A `409` reloads the task and keeps the draft; it does not retry automatically.
 - **List** — `?view=list` includes later deadlines. Search by title or visible contact, filter by assignee, status, priority and date. In either view, select a task to open its visible conversation or, if unavailable, its details. **More details** always opens the side sheet. The sidebar badge counts all my open tasks, including later deadlines.
 - **Task card** — side sheet on the list via `?task=<id>`, or the direct page `/space/[workspaceId]/tasks/<taskId>` (same card; API `url` points here). Left: editable fields, links, watchers; **Take** for team-assigned tasks (assigns to the current member). Right: comment feed with **@ mentions** (members and teams), **file attachments**, edit/delete on own comments (within policy), and a composer that accepts text and/or files.
 - **Create task** — title, assignee (defaults to the signed-in member), optional deadline. Quick choices: in 15 minutes, in an hour or tomorrow at 09:00 local time. Expand **More details** for description, watchers, reminder and priority. No conversation or contact is required.
@@ -100,7 +103,14 @@ Personal task alerts live in the **Notification** table (`workspaceId`, `userId`
 | `taskStatusChanged` | Status changes (`payload.from` / `payload.to`). |
 | `taskDueChanged` | Due date changes (`payload.from` / `payload.to`). |
 | `taskReminder` | Scheduled reminder time is reached (assignee or assignee team). |
-| `taskOverdue` | Due date passed while status is `todo` or `in_progress` (assignee/team plus task author). |
+| `taskOverdue` | Due date passed while status is `todo` or `in_progress` (assignee/team plus task author). Waiting tasks are not claimed. |
+| `taskRequestAssigned` | A review or decision is submitted to a supervisor. |
+| `taskRequestTaken` | Another supervisor claims the request. |
+| `taskRequestOverdue` | The supervisor response limit has elapsed. One repeat notice is sent. |
+| `taskRequestAnswered` | The supervisor accepted, returned, approved or declined the request. |
+| `taskRequestClarification` | The supervisor asked the assignee to clarify a decision. |
+| `taskRequestSupplement` | The assignee supplemented a clarified question. |
+| `taskIntervention` | A supervisor reassigned, rescheduled, changed priority, asked for an explanation, changed review, or reopened the task. |
 
 Comment notifications include a short `payload.excerpt` (mentions rendered as `@Display name`).
 
@@ -113,7 +123,7 @@ Comment notifications include a short `payload.excerpt` (mentions rendered as `@
 
 ### Preferences
 
-Per-member toggles live in `WorkspaceMember.notificationTypes` next to existing notification keys. **Missing key = enabled.** When a type is disabled, **no row is created** (the in-app bell is the only delivery channel for stage 4). The profile menu **Notifications** dialog exposes all seven task types; changes save immediately.
+Per-member toggles live in `WorkspaceMember.notificationTypes` next to existing notification keys. **Missing key = enabled.** When a type is disabled, **no row is created** (the in-app bell is the only delivery channel for stage 4). The profile menu **Notifications** dialog exposes all fourteen task types; changes save immediately.
 
 ### Reminders and overdue
 
@@ -144,11 +154,17 @@ Public operations under the `tasks` token scope: `tasks.queue`, `tasks.list`, `t
 - **Take** — `POST /v1/tasks/{id}/take` with body `userId` (member who claims an open team task; must belong to the assignee team). The web UI passes the signed-in member. A competing claim cannot overwrite the first assignment.
 - **Comments** — create accepts optional `text` (mention format above) and/or `attachments` from the upload step. Update changes `text` only. List returns newest first (comments and `system` events).
 - **Upload** — `POST /v1/tasks/{id}/attachments` multipart body (field `file`, one file, max 25 MB).
-- **Response fields** — each task includes `url` (web app link to `/space/<workspaceId>/tasks/<id>`), `commentCount`, `rescheduleCount`, `initialDueAt` and `channel` (null if hidden, missing or ambiguous). Each target includes `label` (contact `fullName` when the contact link is visible; otherwise `null`). Each comment attachment includes a short-lived signed `url`.
+- **Response fields** — each task includes `url` (web app link to `/space/<workspaceId>/tasks/<id>`), `commentCount`, `rescheduleCount`, `initialDueAt`, `requiresReview`, `needsNewDue`, `request` (`id`, `revision`, `kind`, `phase`, `respondBy`, `warningAt`), `risk`, `needsClarification`, `executorOverdue` and `channel` (null if hidden, missing or ambiguous). Each target includes `label` (contact `fullName` when the contact link is visible; otherwise `null`). Each comment attachment includes a short-lived signed `url`.
+- **Working calendars** — the workspace time zone has separate manager and supervisor weeks. Defaults: supervisors Monday–Friday 09:00–18:00; managers Monday–Friday 09:00–19:00 and Saturday 11:00–16:00. The response limit is 120 working supervisor minutes, with a warning from minute 60. Intervals start inclusive and end exclusive. Examples: Monday 14:00 → Monday 16:00; Friday 17:30 → Monday 10:30; Friday 18:30 and Saturday 12:00 → Monday 11:00. On Saturday the manager works and the supervisor clock does not. Queue **tomorrow** is the next calendar day, not the next shift.
+- **Concurrency** — submit, claim, reply, supplement, intervene, complete and take run in one transaction with the feed event and the notification outbox. Two claims, two replies, or a completion racing a review produce one winner. The loser receives `409` and must reload `tasks.get` before another attempt. A failed feed insert rolls the transition back.
 
 `tasks.list` and `tasks.create` are in the MCP default tool set. `tasks.count`, `tasks.take`, comment update/delete, attachment upload, and other task operations are available via CLI commands or MCP `search_tools` → `call_tool`.
 
 The **Create task** flow step is part of flow configuration: publish or update drafts with `flows.publish` / `flows.updateDraft` (`createTask` in a `performAction` node’s `steps`). No new token scopes or public operations were added for the step itself.
+
+## Activation
+
+Apply the compatible schema, then the server that rejects review bypasses, then the worker, then the UI, then allow putting tasks on control. On rollback, forbid new control flags and new voluntary requests, and keep handling current requests, resubmission after rework, and completion of already controlled tasks. Do not roll the server back to a version that ignores review, and do not delete history. Production migration, deploy and this activation order need a separate owner approval.
 
 ## Not yet
 

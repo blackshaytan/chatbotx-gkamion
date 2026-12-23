@@ -360,3 +360,29 @@ describe("pathAndMethodToCommandName — task control settings", () => {
     ).toBe("tasks:control-settings:update")
   })
 })
+
+describe("pathAndMethodToCommandName — task review and control", () => {
+  test.each([
+    ["/v1/tasks/reviewers", "GET", "tasks:reviewers"],
+    ["/v1/tasks/{id}/requests", "POST", "tasks:request:add"],
+    ["/v1/tasks/{id}/requests/{requestId}/claim", "POST", "tasks:claim:add"],
+    ["/v1/tasks/{id}/requests/{requestId}/reply", "POST", "tasks:reply:add"],
+    [
+      "/v1/tasks/{id}/requests/{requestId}/supplement",
+      "POST",
+      "tasks:supplement:add",
+    ],
+    ["/v1/tasks/{id}/interventions", "POST", "tasks:intervention:add"],
+    ["/v1/tasks/control/summary", "GET", "tasks:control-summary"],
+    ["/v1/tasks/control/performance", "GET", "tasks:control-performance"],
+    ["/v1/tasks/control/items", "GET", "tasks:control-items"],
+    ["/v1/tasks/control/activity", "GET", "tasks:control-activity"],
+    [
+      "/v1/tasks/control/grants/{userId}",
+      "PUT",
+      "tasks:find-by-control-grants",
+    ],
+  ] as const)("%s %s → %s", (path, method, command) => {
+    expect(pathAndMethodToCommandName(path, method)).toBe(command)
+  })
+})

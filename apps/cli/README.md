@@ -1219,9 +1219,18 @@ chatbotx tasks queue                                 # deadline groups plus the 
 chatbotx tasks queue --bucket overdue --page 2 --perPage 50
 chatbotx tasks list                                  # [--status open --due tomorrow --requestState review --waiting true ...]
 chatbotx tasks reviewers                             # owner and granted supervisors; needs a bound token
-chatbotx tasks control summary                       # supervisor counters; needs a bound token
-chatbotx tasks control settings                      # weeks and response limits; needs a bound token
-chatbotx tasks control settings update --warningMinutes 60 --responseMinutes 120
+chatbotx tasks control-summary                       # supervisor counters; needs a bound token
+chatbotx tasks control-performance                   # per member or team; a team task is counted once
+chatbotx tasks control-items --metric unclaimed --assigneeTeamId <teamId>
+chatbotx tasks control-activity                      # recent feed events with the task attached
+chatbotx tasks control-settings                      # weeks and response limits; needs a bound token
+chatbotx tasks control-settings update --warningMinutes 60 --responseMinutes 120
+chatbotx tasks find-by-control-grants <userId> --enabled true   # owner-bound token only
+chatbotx tasks request add <id> --kind review --reviewerUserId <userId> --text "..."
+chatbotx tasks claim add <id> <requestId> --revision <n>
+chatbotx tasks reply add <id> <requestId> --revision <n> --reply accepted
+chatbotx tasks supplement add <id> <requestId> --revision <n> --text "..."
+chatbotx tasks intervention add <id> --action explain --text "..."
 chatbotx tasks list --bucket today --q "stock"       # remainder of today; title or visible contact name
 chatbotx tasks count                                 # same filters as list; returns { total }
 chatbotx tasks create --title "..." --assigneeUserId <userId>   # or --assigneeTeamId; [--conversationId --messageId]
@@ -1241,7 +1250,7 @@ chatbotx tasks comment delete <id> <commentId>
 chatbotx tasks attachment add <id> --file <path>   # multipart; returns key/name for comments.create
 ```
 
-List/count responses include task `url` (web UI link) and contact `label` on visible contact targets.
+List/count responses include task `url` (web UI link) and contact `label` on visible contact targets. Personal request and control commands need a token bound to a member. `tasks get` returns `request.id` and `request.revision` for later claim, reply or supplement. A stale revision returns `409`.
 
 Comment text may mention members or teams as `@[Name](user:<userId>)` or `@[Team name](team:<teamId>)` (ids from `workspaceMembers.list` / `inboxTeams.list`). Mentioned members are added as watchers; team mentions are stored in the comment only (no team-wide notifications yet).
 
