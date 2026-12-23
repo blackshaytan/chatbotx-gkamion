@@ -590,7 +590,11 @@ describe("processExternalAgentWatch", () => {
     expect(sentTexts()).toEqual(["Готовый ответ по VIN"])
     expect(mocks.failToHuman).not.toHaveBeenCalled()
     expect(patchedValues()).toContainEqual(
-      expect.objectContaining({ runId: null, failureCount: 0, lastError: null }),
+      expect.objectContaining({
+        runId: null,
+        failureCount: 0,
+        lastError: null,
+      }),
     )
     expect(mocks.enqueueExternalAgentWatch).not.toHaveBeenCalled()
   })

@@ -1,6 +1,5 @@
-import { describe, expect, test, vi } from "vitest"
-
 import type { HermesSseEvent } from "@chatbotx.io/business"
+import { describe, expect, test, vi } from "vitest"
 
 import {
   applyRunEvent,
@@ -36,11 +35,11 @@ const makePort = (): Port =>
       lastProgressText: null,
       lastClientSendAt: null,
     },
-    postInterim: vi.fn(async () => {}),
+    postInterim: vi.fn(async () => undefined),
     patchTracking: vi.fn(async () => true),
-    complete: vi.fn(async (_output: string) => {}),
-    fail: vi.fn(async (_error: Error) => {}),
-    stop: vi.fn(async () => {}),
+    complete: vi.fn(async (_output: string) => undefined),
+    fail: vi.fn(async (_error: Error) => undefined),
+    stop: vi.fn(async () => undefined),
   }) as unknown as Port
 
 const runEvent = (
@@ -103,7 +102,10 @@ describe("applyRunEvent — провал хода из-за бюджета ит�
 
     await applyRunEvent(
       port,
-      runEvent("run.failed", { output: "   ", turn_exit_reason: MAX_ITERATIONS }),
+      runEvent("run.failed", {
+        output: "   ",
+        turn_exit_reason: MAX_ITERATIONS,
+      }),
     )
 
     expect(port.complete).not.toHaveBeenCalled()
@@ -164,9 +166,9 @@ describe("applyRunEvent — провал хода из-за бюджета ит�
 
 describe("settleRunStatus — статус проваленного хода с текстом", () => {
   const settlePort = () => ({
-    complete: vi.fn(async (_output: string) => {}),
-    fail: vi.fn(async (_error: Error) => {}),
-    stop: vi.fn(async () => {}),
+    complete: vi.fn(async (_output: string) => undefined),
+    fail: vi.fn(async (_error: Error) => undefined),
+    stop: vi.fn(async () => undefined),
   })
 
   test("9. failed + output + turn_exit_reason=max_iterations… → complete(output)", async () => {
