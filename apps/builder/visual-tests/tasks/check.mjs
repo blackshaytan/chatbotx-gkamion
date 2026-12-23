@@ -56,6 +56,12 @@ await run(async ({ page, width, capture }) => {
     .click()
   const dialog = page.locator("[role=dialog]")
   await dialog.waitFor()
+  const dialogOverflow = await dialog.evaluate((element) => ({
+    x: element.scrollWidth > element.clientWidth,
+    y: element.scrollHeight > element.clientHeight,
+  }))
+  assert.equal(dialogOverflow.x, false, "Нет горизонтальной прокрутки")
+  assert.equal(dialogOverflow.y, false, "Нет вертикальной прокрутки")
   const submit = dialog.locator('button[type="submit"]')
   assert(await submit.isDisabled(), "Пустой submit отключен")
   const textarea = dialog.locator('textarea[name="result"]')

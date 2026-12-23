@@ -140,7 +140,7 @@ export const TaskCompleteDialog = ({
       }}
       open
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] min-w-0 overflow-hidden sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{action}</DialogTitle>
           <DialogDescription>{task.title}</DialogDescription>
@@ -152,10 +152,11 @@ export const TaskCompleteDialog = ({
         ) : (
           <Form {...form}>
             <form
-              className="space-y-4"
+              className="min-w-0 space-y-4"
               onSubmit={form.handleSubmit(handleSubmit)}
             >
               <TextareaField
+                className="min-w-0"
                 label={t("feed.system.result")}
                 maxLength={TASK_LIMITS.maxCommentLength}
                 name="result"
@@ -224,7 +225,7 @@ export const TaskCompleteDialog = ({
                   )}
                 </p>
               )}
-              <DialogFooter>
+              <DialogFooter className="flex-wrap">
                 <Button
                   disabled={pending}
                   onClick={onClose}
