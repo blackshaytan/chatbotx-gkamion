@@ -1,0 +1,372 @@
+{
+  "name": "Novofon PVZ Callback (draft)",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "novofon/callback-draft",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "draft-webhook",
+      "name": "Novofon Callback Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        96
+      ],
+      "webhookId": "draft-novofon-callback"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "pvz_schedule"
+        },
+        "limit": 200
+      },
+      "id": "draft-read-schedule",
+      "name": "Read PVZ Schedule",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        0
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "x06wOXN4fAjgekHO",
+          "cachedResultName": "novofon_callbacks"
+        },
+        "limit": 2000
+      },
+      "id": "draft-read-callbacks",
+      "name": "Read Active Callbacks",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        220,
+        192
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "\n/**\n * Shared pickup-point schedule for Novofon callback workflows.\n * Times are Moscow wall clock. A missing table is a hard failure: callers\n * must not invent hours.\n */\n\nconst MOSCOW_OFFSET_MS = 3 * 60 * 60 * 1000\nconst MIN_REMAINING_MS = 30 * 60 * 1000\nconst MAX_DAYS = 400\nconst DEFAULT_PVZ_ID = \"konkovo\"\n\nconst pad = (value) => String(value).padStart(2, \"0\")\n\nconst moscowParts = (date) => {\n  const shifted = new Date(date.getTime() + MOSCOW_OFFSET_MS)\n  return {\n    year: shifted.getUTCFullYear(),\n    month: shifted.getUTCMonth() + 1,\n    day: shifted.getUTCDate(),\n    weekday: shifted.getUTCDay(),\n    hour: shifted.getUTCHours(),\n    minute: shifted.getUTCMinutes(),\n    second: shifted.getUTCSeconds(),\n  }\n}\n\nconst moscowDateKey = (date) => {\n  const parts = moscowParts(date)\n  return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`\n}\n\nconst moscowAt = (dateKey, hm) => {\n  const [year, month, day] = dateKey.split(\"-\").map(Number)\n  const [hour, minute] = String(hm).split(\":\").map(Number)\n  return new Date(Date.UTC(year, month - 1, day, hour, minute, 0) - MOSCOW_OFFSET_MS)\n}\n\nconst addMoscowDays = (dateKey, days) => {\n  const start = moscowAt(dateKey, \"00:00\")\n  return moscowDateKey(new Date(start.getTime() + days * 24 * 60 * 60 * 1000))\n}\n\nconst parseHm = (value) => {\n  const match = String(value || \"\").match(/^(\\d{1,2}):(\\d{2})$/)\n  if (!match) {\n    return null\n  }\n  return `${pad(Number(match[1]))}:${match[2]}`\n}\n\nconst truthyClosed = (value) =>\n  value === true || value === \"true\" || value === 1 || value === \"1\"\n\n/**\n * @param {Array<Record<string, unknown>>} rows\n * @param {string} [pvzId]\n */\nconst indexSchedule = (rows, pvzId = DEFAULT_PVZ_ID) => {\n  if (!Array.isArray(rows) || rows.length === 0) {\n    throw new Error(\"pvz_schedule is empty\")\n  }\n  const weekly = new Map()\n  const special = new Map()\n  for (const row of rows) {\n    if (String(row.pvz_id || DEFAULT_PVZ_ID) !== pvzId) {\n      continue\n    }\n    const date = row.date ? String(row.date).slice(0, 10) : \"\"\n    const closed = truthyClosed(row.closed)\n    const openFrom = parseHm(row.open_from)\n    const openUntil = parseHm(row.open_until)\n    const window = closed || !openFrom || !openUntil ? null : [openFrom, openUntil]\n    if (date) {\n      special.set(date, window)\n      continue\n    }\n    const weekday = Number(row.weekday)\n    if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) {\n      throw new Error(\"pvz_schedule weekly row is missing weekday\")\n    }\n    weekly.set(weekday, window)\n  }\n  if (weekly.size === 0) {\n    throw new Error(\"pvz_schedule has no weekly rows\")\n  }\n  return { weekly, special }\n}\n\nconst workingDaysBetween = (index, from, to) => {\n  let count = 0\n  let key = moscowDateKey(from)\n  const end = moscowDateKey(to)\n  while (key < end) {\n    key = addMoscowDays(key, 1)\n    if (windowForDate(index, key)) {\n      count += 1\n    }\n  }\n  return count\n}\n\nconst windowForDate = (index, dateKey) => {\n  if (index.special.has(dateKey)) {\n    return index.special.get(dateKey)\n  }\n  const weekday = moscowParts(moscowAt(dateKey, \"12:00\")).weekday\n  if (!index.weekly.has(weekday)) {\n    return null\n  }\n  return index.weekly.get(weekday)\n}\n\nconst isOpenAt = (index, now) => {\n  const dateKey = moscowDateKey(now)\n  const window = windowForDate(index, dateKey)\n  if (!window) {\n    return false\n  }\n  const start = moscowAt(dateKey, window[0])\n  const end = moscowAt(dateKey, window[1])\n  return now >= start && now < end\n}\n\n/**\n * Next moment a call may start. If fewer than 30 minutes remain before close,\n * the call moves to the next working window.\n */\nconst nextCallWindow = (index, now) => {\n  const requestedAt = now\n  let cursor = now\n  let dateKey = moscowDateKey(cursor)\n  for (let i = 0; i < MAX_DAYS; i += 1) {\n    const window = windowForDate(index, dateKey)\n    if (window) {\n      const start = moscowAt(dateKey, window[0])\n      const end = moscowAt(dateKey, window[1])\n      const candidate = cursor > start ? cursor : start\n      if (candidate < end && end.getTime() - candidate.getTime() >= MIN_REMAINING_MS) {\n        return {\n          openNow: isOpenAt(index, requestedAt),\n          callFrom: candidate,\n          callUntil: end,\n        }\n      }\n    }\n    dateKey = addMoscowDays(dateKey, 1)\n    cursor = moscowAt(dateKey, \"00:00\")\n  }\n  throw new Error(\"No working window found in pvz_schedule\")\n}\n\nconst toIsoMoscow = (date) => {\n  const parts = moscowParts(date)\n  return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}T${pad(parts.hour)}:${pad(parts.minute)}:${pad(parts.second)}+03:00`\n}\n\nconst DEFAULT_SCHEDULE_ROWS = [\n  { pvz_id: \"konkovo\", weekday: 1, closed: false, open_from: \"10:00\", open_until: \"19:00\" },\n  { pvz_id: \"konkovo\", weekday: 2, closed: false, open_from: \"10:00\", open_until: \"19:00\" },\n  { pvz_id: \"konkovo\", weekday: 3, closed: false, open_from: \"10:00\", open_until: \"19:00\" },\n  { pvz_id: \"konkovo\", weekday: 4, closed: false, open_from: \"10:00\", open_until: \"19:00\" },\n  { pvz_id: \"konkovo\", weekday: 5, closed: false, open_from: \"10:00\", open_until: \"19:00\" },\n  { pvz_id: \"konkovo\", weekday: 6, closed: false, open_from: \"12:00\", open_until: \"16:00\" },\n  { pvz_id: \"konkovo\", weekday: 0, closed: true, open_from: \"\", open_until: \"\" },\n  { pvz_id: \"konkovo\", date: \"2026-12-31\", closed: true },\n  { pvz_id: \"konkovo\", date: \"2027-01-01\", closed: true },\n  { pvz_id: \"konkovo\", date: \"2027-01-02\", closed: true },\n  { pvz_id: \"konkovo\", date: \"2027-01-03\", closed: true },\n  { pvz_id: \"konkovo\", date: \"2027-01-04\", closed: true },\n  { pvz_id: \"konkovo\", date: \"2027-01-05\", closed: false, open_from: \"12:00\", open_until: \"16:00\" },\n  { pvz_id: \"konkovo\", date: \"2027-01-06\", closed: false, open_from: \"12:00\", open_until: \"16:00\" },\n  { pvz_id: \"konkovo\", date: \"2027-01-07\", closed: true },\n  { pvz_id: \"konkovo\", date: \"2027-01-08\", closed: false, open_from: \"12:00\", open_until: \"16:00\" },\n  { pvz_id: \"konkovo\", date: \"2027-01-09\", closed: true },\n  { pvz_id: \"konkovo\", date: \"2027-01-10\", closed: true },\n]\n\n\n/**\n * Queue state machine for the inactive Novofon callback copies.\n * Novofon is not called here: tests inject report rows and call results.\n */\n\nconst ACTIVE_STATUSES = new Set([\"pending\", \"calling\", \"verifying\"])\nconst MAX_ATTEMPTS = 3\nconst CALLING_STALE_MS = 15 * 60 * 1000\nconst MANAGER_RETRY_MS = 10 * 60 * 1000\nconst CLIENT_RETRY_MS = 60 * 60 * 1000\nconst TWO_WORKING_DAYS = 2\n\nconst parseTime = (value) => {\n  const date = value instanceof Date ? value : new Date(value)\n  return Number.isNaN(date.getTime()) ? null : date\n}\n\nconst importanceRank = (value) => {\n  if (value === \"urgent\") return 0\n  if (value === \"high\") return 1\n  return 2\n}\n\nconst sortQueue = (rows) =>\n  [...rows].sort((left, right) => {\n    const rank = importanceRank(left.importance) - importanceRank(right.importance)\n    if (rank !== 0) return rank\n    return String(left.event_datetime || \"\").localeCompare(\n      String(right.event_datetime || \"\"),\n    )\n  })\n\nconst findActiveByRequestId = (rows, requestId) =>\n  rows.find(\n    (row) =>\n      row.request_id === requestId && ACTIVE_STATUSES.has(String(row.status)),\n  )\n\nconst findActiveByPhone = (rows, phone) =>\n  rows.find(\n    (row) => row.phone === phone && ACTIVE_STATUSES.has(String(row.status)),\n  )\n\nconst acceptChatRequest = ({\n  secretOk,\n  requestId,\n  phone,\n  briefing,\n  importance,\n  conversationId,\n  contactId,\n  existingRows,\n  window,\n  now,\n  newRequestAllowed = true,\n}) => {\n  if (!secretOk) {\n    return { httpStatus: 401, body: { ok: false, error: \"unauthorized\" } }\n  }\n  if (!window) {\n    return { httpStatus: 503, body: { ok: false, error: \"unavailable\" } }\n  }\n  const byRequest = findActiveByRequestId(existingRows, requestId)\n  const byPhone = findActiveByPhone(existingRows, phone)\n  const current = byRequest || byPhone\n  if (current) {\n    const patch =\n      current.status === \"pending\"\n        ? { briefing, importance, conversation_id: conversationId, contact_id: contactId }\n        : {}\n    return {\n      httpStatus: 200,\n      body: {\n        status: \"alreadyQueued\",\n        openNow: window.openNow,\n        callFrom: current.callback_not_before || current.call_from || window.callFrom,\n        callUntil: current.call_until || window.callUntil,\n      },\n      update: { ...current, ...patch },\n    }\n  }\n  if (!newRequestAllowed) {\n    return { httpStatus: 429, body: { ok: false, error: \"unavailable\" } }\n  }\n  return {\n    httpStatus: 200,\n    body: {\n      status: \"queued\",\n      openNow: window.openNow,\n      callFrom: window.callFrom,\n      callUntil: window.callUntil,\n    },\n    insert: {\n      request_id: requestId,\n      phone,\n      reason: \"client_chat_request\",\n      briefing,\n      importance,\n      conversation_id: conversationId,\n      contact_id: contactId,\n      status: \"pending\",\n      attempts: 0,\n      callback_not_before: window.callFrom,\n      call_until: window.callUntil,\n      event_datetime: now.toISOString(),\n    },\n  }\n}\n\nconst claimPending = (row) => {\n  if (row.status !== \"pending\") {\n    return null\n  }\n  return { ...row, status: \"calling\" }\n}\n\nconst applyCallResult = (row, result, now) => {\n  const attempts = Number(row.attempts || 0) + 1\n  if (result.error || !result.callSessionId) {\n    if (attempts >= MAX_ATTEMPTS) {\n      return {\n        ...row,\n        status: \"failed\",\n        attempts,\n        last_error: result.error || \"novofon_error\",\n      }\n    }\n    return {\n      ...row,\n      status: \"pending\",\n      attempts,\n      last_error: result.error || \"novofon_error\",\n      next_attempt_at: new Date(now.getTime() + MANAGER_RETRY_MS).toISOString(),\n    }\n  }\n  return {\n    ...row,\n    status: \"verifying\",\n    attempts,\n    call_session_id: result.callSessionId,\n    employee_id: result.employeeId || row.employee_id || null,\n    last_error: null,\n  }\n}\n\nconst reportTalked = (report) =>\n  Boolean(\n    report &&\n      (report.is_talked ||\n        (Array.isArray(report.employees) &&\n          report.employees.some((employee) => employee.is_talked))),\n  )\n\nconst reportManagerAnswered = (report) =>\n  Boolean(\n    report &&\n      Array.isArray(report.employees) &&\n      report.employees.some((employee) => employee.is_answered),\n  )\n\nconst verifyCall = (row, report, now, nextWindow) => {\n  if (reportTalked(report)) {\n    const answered = (report.employees || []).find((employee) => employee.is_answered)\n    return {\n      ...row,\n      status: \"done\",\n      employee_id: answered?.employee_id || row.employee_id || null,\n    }\n  }\n  const attempts = Number(row.attempts || 0)\n  if (attempts >= MAX_ATTEMPTS) {\n    return { ...row, status: \"failed\", last_error: \"max_attempts\" }\n  }\n  const managerMissed = !reportManagerAnswered(report)\n  const delay = managerMissed ? MANAGER_RETRY_MS : CLIENT_RETRY_MS\n  const retryAt = new Date(now.getTime() + delay)\n  const notBefore =\n    nextWindow && retryAt < nextWindow.callFrom ? nextWindow.callFrom : retryAt\n  const callUntil =\n    nextWindow && nextWindow.callUntil\n      ? nextWindow.callUntil\n      : row.call_until\n  return {\n    ...row,\n    status: \"pending\",\n    last_error: managerMissed ? \"manager_no_answer\" : \"client_no_answer\",\n    next_attempt_at: notBefore.toISOString(),\n    callback_not_before: notBefore.toISOString(),\n    call_until:\n      callUntil instanceof Date ? callUntil.toISOString() : callUntil,\n  }\n}\n\nconst inspectCalling = (row, now) => {\n  const started = parseTime(row.updatedAt || row.event_datetime)\n  if (row.status !== \"calling\" || row.call_session_id) {\n    return { action: \"none\", row }\n  }\n  if (started && now.getTime() - started.getTime() > CALLING_STALE_MS) {\n    return {\n      action: \"task\",\n      row: { ...row, last_error: \"calling_without_session\" },\n    }\n  }\n  return { action: \"wait\", row }\n}\n\nconst isExpired = (row, now, workingDaysBetween) => {\n  const created = parseTime(row.event_datetime)\n  if (!created) return false\n  return workingDaysBetween(created, now) > TWO_WORKING_DAYS\n}\n\n\n\nconst webhook = $('Novofon Callback Webhook').first().json;\nconst headers = webhook.headers || {};\nconst body = webhook.body || webhook;\nconst query = webhook.query || {};\nconst reason = String(body.reason || query.reason || webhook.reason || '');\nconst phone = String(body.phone || query.phone || webhook.phone || '');\nconst auth = String(headers.authorization || headers.Authorization || '');\nconst secret = String($env.MANAGER_CALLBACK_SECRET || '');\nconst secretOk = Boolean(secret) && auth === ('Bearer ' + secret);\n\nif (reason !== 'client_chat_request') {\n  const allowed = reason === 'after_hours' || reason === 'operators_no_answer';\n  if (!allowed || !phone) {\n    return [{ json: { httpStatus: 400, response: { ok: false, error: 'phone and reason (after_hours|operators_no_answer) are required' }, store: false } }];\n  }\n  return [{ json: {\n    passthrough: true,\n    store: true,\n    storeAction: 'insert',\n    httpStatus: 200,\n    insert: {\n      phone,\n      event_datetime: body.datetime || webhook.datetime || new Date().toISOString(),\n      reason,\n      callback_not_before: body.callback_not_before || query.callback_not_before || '',\n      status: 'pending',\n    },\n    response: { ok: true },\n  } }];\n}\n\nlet window;\ntry {\n  const rows = $('Read PVZ Schedule').all().map((item) => item.json);\n  const index = indexSchedule(rows);\n  const computed = nextCallWindow(index, new Date());\n  window = {\n    openNow: computed.openNow,\n    callFrom: toIsoMoscow(computed.callFrom),\n    callUntil: toIsoMoscow(computed.callUntil),\n  };\n} catch (err) {\n  return [{ json: { httpStatus: 503, response: { ok: false, error: 'unavailable' }, store: false } }];\n}\n\nconst accepted = acceptChatRequest({\n  secretOk,\n  requestId: String(body.request_id || ''),\n  phone,\n  briefing: String(body.briefing || ''),\n  importance: String(body.importance || 'normal'),\n  conversationId: String(body.conversation_id || ''),\n  contactId: String(body.contact_id || ''),\n  existingRows: [...new Map($('Read Active Callbacks').all().map((item) => item.json).filter((row) => row && row.id).map((row) => [row.id, row])).values()],\n  window,\n  now: new Date(),\n  newRequestAllowed: body.new_request_allowed !== false && body.new_request_allowed !== 'false',\n});\nconst storeAction = accepted.update ? 'update' : accepted.insert ? 'insert' : 'none';\nreturn [{ json: { ...accepted, store: accepted.httpStatus === 200 && storeAction !== 'none', storeAction, response: accepted.body } }];\n"
+      },
+      "id": "draft-accept",
+      "name": "Accept Callback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "draft-should-store",
+              "leftValue": "={{ $json.store }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "draft-should-store",
+      "name": "Should Store?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        700,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "draft-is-update",
+              "leftValue": "={{ $json.storeAction === 'update' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "draft-is-update",
+      "name": "Update Existing?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        920,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "x06wOXN4fAjgekHO",
+          "cachedResultName": "novofon_callbacks"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "phone": "={{ $json.insert.phone }}",
+            "event_datetime": "={{ $json.insert.event_datetime }}",
+            "reason": "={{ $json.insert.reason }}",
+            "callback_not_before": "={{ $json.insert.callback_not_before }}",
+            "status": "={{ $json.insert.status }}",
+            "request_id": "={{ $json.insert.request_id || '' }}",
+            "briefing": "={{ $json.insert.briefing || '' }}",
+            "importance": "={{ $json.insert.importance || '' }}",
+            "conversation_id": "={{ $json.insert.conversation_id || '' }}",
+            "contact_id": "={{ $json.insert.contact_id || '' }}",
+            "attempts": "={{ $json.insert.attempts || 0 }}",
+            "call_until": "={{ $json.insert.call_until || '' }}"
+          }
+        }
+      },
+      "id": "draft-insert",
+      "name": "Insert Callback",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1140,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "x06wOXN4fAjgekHO",
+          "cachedResultName": "novofon_callbacks"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "keyValue": "={{ $json.update.id }}",
+              "condition": "eq"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "briefing": "={{ $json.update.briefing || '' }}",
+            "importance": "={{ $json.update.importance || '' }}",
+            "conversation_id": "={{ $json.update.conversation_id || '' }}",
+            "contact_id": "={{ $json.update.contact_id || '' }}"
+          }
+        }
+      },
+      "id": "draft-update",
+      "name": "Update Callback",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1140,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "append"
+      },
+      "id": "draft-merge-reads",
+      "name": "Merge Reads",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        360,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $('Accept Callback').item.json.response }}",
+        "options": {
+          "responseCode": "={{ $('Accept Callback').item.json.httpStatus || 200 }}"
+        }
+      },
+      "id": "draft-respond",
+      "name": "Respond",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1380,
+        96
+      ]
+    }
+  ],
+  "connections": {
+    "Novofon Callback Webhook": {
+      "main": [
+        [
+          {
+            "node": "Read PVZ Schedule",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Read Active Callbacks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read PVZ Schedule": {
+      "main": [
+        [
+          {
+            "node": "Merge Reads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Active Callbacks": {
+      "main": [
+        [
+          {
+            "node": "Merge Reads",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Reads": {
+      "main": [
+        [
+          {
+            "node": "Accept Callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Accept Callback": {
+      "main": [
+        [
+          {
+            "node": "Should Store?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Should Store?": {
+      "main": [
+        [
+          {
+            "node": "Update Existing?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Existing?": {
+      "main": [
+        [
+          {
+            "node": "Update Callback",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Insert Callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert Callback": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Callback": {
+      "main": [
+        [
+          {
+            "node": "Respond",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

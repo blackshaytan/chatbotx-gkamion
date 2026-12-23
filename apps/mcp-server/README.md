@@ -45,7 +45,7 @@ Use `search_tools` when the task needs something outside the default set (e.g. d
 
 ## Available tools
 
-Tool names are derived from the OpenAPI `operationId` converted to `snake_case` (e.g. `tags.list` → `tags_list`). The current default set has 51 tools:
+Tool names are derived from the OpenAPI `operationId` converted to `snake_case` (e.g. `tags.list` → `tags_list`). The current default set has 52 tools:
 
 ### Capabilities
 
@@ -120,6 +120,7 @@ Tool names are derived from the OpenAPI `operationId` converted to `snake_case` 
 | Tool | Description |
 |---|---|
 | `external_agent_handover` | Hand a conversation over to a human manager with a reason |
+| `external_agent_request_callback` | Queue a live manager callback for a conversation |
 
 ### External CRM
 
