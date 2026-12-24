@@ -173,14 +173,25 @@ const reportManagerAnswered = (report) =>
 
 const verifyCall = (row, report, now, nextWindow) => {
   if (reportTalked(report)) {
+    const talked = (report.employees || []).find(
+      (employee) => employee.is_talked,
+    )
     const answered = (report.employees || []).find(
       (employee) => employee.is_answered,
     )
     return {
       ...row,
       status: "done",
-      employee_id: answered?.employee_id || row.employee_id || null,
+      employee_id:
+        report.first_talked_employee_id ||
+        talked?.employee_id ||
+        answered?.employee_id ||
+        row.employee_id ||
+        null,
     }
+  }
+  if (report && !report.finish_time) {
+    return { ...row, status: "verifying" }
   }
   const attempts = Number(row.attempts || 0)
   if (attempts >= MAX_ATTEMPTS) {

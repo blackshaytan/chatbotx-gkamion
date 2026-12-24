@@ -61,7 +61,9 @@ const headers = webhook.headers || {{}};
 const body = webhook.body || webhook;
 const query = webhook.query || {{}};
 const reason = String(body.reason || query.reason || webhook.reason || '');
-const phone = String(body.phone || query.phone || webhook.phone || '');
+const rawPhone = String(body.phone || query.phone || webhook.phone || '');
+const phoneDigits = rawPhone.replace(/\\D/g, '');
+const phone = phoneDigits.startsWith('8') && phoneDigits.length === 11 ? ('7' + phoneDigits.slice(1)) : phoneDigits;
 const auth = String(headers.authorization || headers.Authorization || '');
 const secret = String($env.MANAGER_CALLBACK_SECRET || '');
 const secretOk = Boolean(secret) && auth === ('Bearer ' + secret);
@@ -212,7 +214,7 @@ def webhook_workflow() -> dict:
                 "parameters": {
                     "operation": "get",
                     "dataTableId": CALLBACK_TABLE,
-                    "limit": 2000,
+                    "limit": 10000,
                 },
                 "id": "draft-read-callbacks",
                 "name": "Read Active Callbacks",
@@ -411,7 +413,7 @@ def dispatcher_workflow() -> dict:
                 "parameters": {
                     "operation": "get",
                     "dataTableId": CALLBACK_TABLE,
-                    "limit": 2000,
+                    "limit": 10000,
                 },
                 "id": "draft-read-queue",
                 "name": "Read Queue",
@@ -464,7 +466,7 @@ def dispatcher_workflow() -> dict:
                     "url": "https://dataapi-jsonrpc.novofon.ru/v2.0",
                     "sendBody": True,
                     "specifyBody": "json",
-                    "jsonBody": '={{ { "jsonrpc": "2.0", "method": "get.calls_report", "id": "rep-" + $json.id, "params": { "access_token": $env.NOVOFON_DATA_API_TOKEN, "limit": 50 } } }}',
+                    "jsonBody": """={{ (() => { const pad = (n) => String(n).padStart(2, '0'); const fmt = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); const till = new Date(Date.now() + 2 * 60 * 1000); const from = new Date(Date.now() - 6 * 60 * 60 * 1000); return { jsonrpc: '2.0', method: 'get.calls_report', id: 'rep-' + $json.id, params: { access_token: $env.NOVOFON_DATA_API_TOKEN, date_from: fmt(from), date_till: fmt(till), include_ongoing_calls: true, limit: 50, fields: ['id', 'start_time', 'finish_time', 'finish_reason', 'is_lost', 'talk_duration', 'wait_duration', 'employees', 'scenario_id', 'call_api_external_id', 'first_answered_employee_id', 'first_talked_employee_id', 'last_answered_employee_id'] } }; })() }}""",
                     "options": {"timeout": 15000},
                 },
                 "id": "draft-report",
@@ -483,7 +485,7 @@ const reports = $json.result?.data || $json.result || [];
 const list = Array.isArray(reports) ? reports : [];
 const report = list.find((item) => String(item.call_session_id || item.id || '') === String(row.call_session_id || '')) || null;
 if (!report) {{
-  return {{ json: row }};
+  return {{ json: {{ ...row, status: 'verifying' }} }};
 }}
 let nextWindow = null;
 try {{
@@ -550,7 +552,7 @@ return {{ json: updated }};
                     },
                     "sendBody": True,
                     "specifyBody": "json",
-                    "jsonBody": """={{ { title: 'Обратный звонок не выполнен', description: 'Причина: ' + ($json.taskReason || $json.last_error || 'unknown'), priority: 'high', assigneeTeamId: $env.CHATBOTX_CALLBACK_TASK_TEAM_ID, contactId: $json.contact_id || undefined, conversationId: $json.conversation_id || undefined } }}""",
+                    "jsonBody": """={{ { title: 'Обратный звонок не выполнен', description: 'Причина: ' + ($json.taskReason || $json.last_error || 'unknown'), priority: 'high', assigneeUserId: $env.CHATBOTX_CALLBACK_TASK_USER_ID, contactId: $json.contact_id || undefined, conversationId: $json.conversation_id || undefined } }}""",
                     "options": {"timeout": 15000},
                 },
                 "id": "draft-create-task",
@@ -733,9 +735,7 @@ return { json: { ...item, employeeId, claimed: true } };
                     "url": "https://callapi-jsonrpc.novofon.ru/v4.0",
                     "sendBody": True,
                     "specifyBody": "json",
-                    "jsonBody": """={{ $('Check Group Ready').item.json.dispatch === 'scenario'
-  ? { jsonrpc: '2.0', method: 'start.scenario_call', id: 'cb-' + $('Check Group Ready').item.json.id, params: { access_token: $env.NOVOFON_DATA_API_TOKEN, scenario_id: Number($env.NOVOFON_CALLBACK_SCENARIO_ID), virtual_phone_number: $env.NOVOFON_VIRTUAL_PHONE, contact: $('Check Group Ready').item.json.phone, first_call: 'employee', direction: 'out', employee_message: $('Check Group Ready').item.json.briefing, contact_message: 'Здравствуйте, это магазин. Соединяем с менеджером.', external_id: $('Check Group Ready').item.json.request_id } }
-  : { jsonrpc: '2.0', method: 'start.employee_call', id: 'cb-' + $('Check Group Ready').item.json.id, params: { access_token: $env.NOVOFON_DATA_API_TOKEN, first_call: $env.NOVOFON_CALLBACK_FIRST_CALL || 'contact', virtual_phone_number: $env.NOVOFON_VIRTUAL_PHONE, contact: $('Check Group Ready').item.json.phone, employee: { id: Number($('Check Group Ready').item.json.employeeId || 0) }, employee_message: $('Check Group Ready').item.json.briefing || 'Обратный звонок по пропущенному вызову.' } } }}""",
+                    "jsonBody": """={{ (() => { const row = $('Check Group Ready').item.json; const digits = String(row.phone || '').replace(/\\D/g, ''); const contact = digits.startsWith('8') && digits.length === 11 ? ('7' + digits.slice(1)) : digits; const briefing = String(row.briefing || (row.dispatch === 'scenario' ? 'Обратный звонок из чата.' : 'Обратный звонок по пропущенному вызову.')); return row.dispatch === 'scenario' ? { jsonrpc: '2.0', method: 'start.scenario_call', id: 'cb-' + row.id, params: { access_token: $env.NOVOFON_DATA_API_TOKEN, scenario_id: Number($env.NOVOFON_CALLBACK_SCENARIO_ID), virtual_phone_number: $env.NOVOFON_VIRTUAL_PHONE, contact, first_call: 'employee', direction: 'out', employee_message: { type: 'tts', value: briefing }, contact_message: { type: 'tts', value: 'Здравствуйте, это магазин. Соединяем с менеджером.' }, external_id: row.request_id } } : { jsonrpc: '2.0', method: 'start.employee_call', id: 'cb-' + row.id, params: { access_token: $env.NOVOFON_DATA_API_TOKEN, first_call: $env.NOVOFON_CALLBACK_FIRST_CALL || 'contact', virtual_phone_number: $env.NOVOFON_VIRTUAL_PHONE, contact, employee: { id: Number(row.employeeId || 0) }, employee_message: briefing } }; })() }}""",
                     "options": {
                         "timeout": 15000,
                         "response": {

@@ -9,7 +9,7 @@ workflows until rollout is approved.
 - Tokens stay in n8n env: `NOVOFON_DATA_API_TOKEN`, `MANAGER_CALLBACK_SECRET`,
   `NOVOFON_CALLBACK_SCENARIO_ID`, `NOVOFON_VIRTUAL_PHONE`,
   `NOVOFON_OPERATOR_GROUP_ID`, `CHATBOTX_CALLBACK_TASK_URL`,
-  `CHATBOTX_CALLBACK_TASK_TOKEN`, `CHATBOTX_CALLBACK_TASK_TEAM_ID`,
+  `CHATBOTX_CALLBACK_TASK_TOKEN`, `CHATBOTX_CALLBACK_TASK_USER_ID`,
   `CALLBACK_ALERT_URL`. Drafts never embed a token.
 - The draft webhook path is `novofon/callback-draft` so it cannot replace the
   live `novofon/callback` listener before rollout.

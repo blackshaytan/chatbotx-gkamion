@@ -86,9 +86,23 @@ const talked = verifyCall(
 assert.equal(talked.status, "done")
 assert.equal(talked.employee_id, 7)
 
+const stillRinging = verifyCall(
+  started,
+  {
+    finish_time: null,
+    last_answered_employee_id: 9,
+    employees: [{ employee_id: 7, is_answered: false, is_talked: false }],
+  },
+  now,
+)
+assert.equal(stillRinging.status, "verifying")
+
 const managerMiss = verifyCall(
   { ...started, attempts: 1 },
-  { employees: [{ is_answered: false, is_talked: false }] },
+  {
+    finish_time: "2026-12-23 14:01:00",
+    employees: [{ is_answered: false, is_talked: false }],
+  },
   now,
   { callFrom: now },
 )
@@ -97,7 +111,10 @@ assert.equal(managerMiss.last_error, "manager_no_answer")
 
 const clientMiss = verifyCall(
   { ...started, attempts: 1 },
-  { employees: [{ is_answered: true, is_talked: false }] },
+  {
+    finish_time: "2026-12-23 14:01:00",
+    employees: [{ is_answered: true, is_talked: false }],
+  },
   now,
   { callFrom: now },
 )
