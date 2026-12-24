@@ -466,7 +466,7 @@ def dispatcher_workflow() -> dict:
                     "url": "https://dataapi-jsonrpc.novofon.ru/v2.0",
                     "sendBody": True,
                     "specifyBody": "json",
-                    "jsonBody": """={{ (() => { const pad = (n) => String(n).padStart(2, '0'); const fmt = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); const till = new Date(Date.now() + 2 * 60 * 1000); const from = new Date(Date.now() - 6 * 60 * 60 * 1000); return { jsonrpc: '2.0', method: 'get.calls_report', id: 'rep-' + $json.id, params: { access_token: $env.NOVOFON_DATA_API_TOKEN, date_from: fmt(from), date_till: fmt(till), include_ongoing_calls: true, limit: 50, fields: ['id', 'start_time', 'finish_time', 'finish_reason', 'is_lost', 'talk_duration', 'wait_duration', 'employees', 'scenario_id', 'call_api_external_id', 'first_answered_employee_id', 'first_talked_employee_id', 'last_answered_employee_id'] } }; })() }}""",
+                    "jsonBody": """={{ (() => { const pad = (n) => String(n).padStart(2, '0'); const fmt = (d) => { const msk = new Date(d.getTime() + 3 * 60 * 60 * 1000); return msk.getUTCFullYear() + '-' + pad(msk.getUTCMonth() + 1) + '-' + pad(msk.getUTCDate()) + ' ' + pad(msk.getUTCHours()) + ':' + pad(msk.getUTCMinutes()) + ':' + pad(msk.getUTCSeconds()); }; const till = new Date(Date.now() + 2 * 60 * 1000); const from = new Date(Date.now() - 6 * 60 * 60 * 1000); return { jsonrpc: '2.0', method: 'get.calls_report', id: 'rep-' + $json.id, params: { access_token: $env.NOVOFON_DATA_API_TOKEN, date_from: fmt(from), date_till: fmt(till), include_ongoing_calls: true, limit: 200, fields: ['id', 'start_time', 'finish_time', 'finish_reason', 'is_lost', 'talk_duration', 'wait_duration', 'employees', 'scenario_id', 'call_api_external_id', 'first_answered_employee_id', 'first_talked_employee_id', 'last_answered_employee_id'] } }; })() }}""",
                     "options": {"timeout": 15000},
                 },
                 "id": "draft-report",
@@ -483,7 +483,7 @@ def dispatcher_workflow() -> dict:
 const row = $('Select Due Work').item.json;
 const reports = $json.result?.data || $json.result || [];
 const list = Array.isArray(reports) ? reports : [];
-const report = list.find((item) => String(item.call_session_id || item.id || '') === String(row.call_session_id || '')) || null;
+const report = list.find((item) => String(item.call_session_id || item.id || '') === String(row.call_session_id || '') || (row.request_id && String(item.call_api_external_id || '') === String(row.request_id))) || null;
 if (!report) {{
   return {{ json: {{ ...row, status: 'verifying' }} }};
 }}
