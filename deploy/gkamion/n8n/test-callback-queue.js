@@ -98,7 +98,7 @@ const stillRinging = verifyCall(
 assert.equal(stillRinging.status, "verifying")
 
 const managerMiss = verifyCall(
-  { ...started, attempts: 1 },
+  { ...started, attempts: 1, reason: "client_chat_request" },
   {
     finish_time: "2026-12-23 14:01:00",
     employees: [{ is_answered: false, is_talked: false }],
@@ -108,9 +108,13 @@ const managerMiss = verifyCall(
 )
 assert.equal(managerMiss.status, "pending")
 assert.equal(managerMiss.last_error, "manager_no_answer")
+assert.equal(
+  new Date(managerMiss.next_attempt_at).getTime() - now.getTime(),
+  10 * 60 * 1000,
+)
 
 const clientMiss = verifyCall(
-  { ...started, attempts: 1 },
+  { ...started, attempts: 1, reason: "client_chat_request" },
   {
     finish_time: "2026-12-23 14:01:00",
     employees: [{ is_answered: true, is_talked: false }],
@@ -118,7 +122,110 @@ const clientMiss = verifyCall(
   now,
   { callFrom: now },
 )
+assert.equal(clientMiss.status, "pending")
 assert.equal(clientMiss.last_error, "client_no_answer")
+assert.equal(
+  new Date(clientMiss.next_attempt_at).getTime() - now.getTime(),
+  60 * 60 * 1000,
+)
+
+// Legacy manager-miss finish_reasons: 10 minutes delay
+const legacyManagerMissReasons = [
+  "operator_busy",
+  "operator_channels_busy",
+  "employee_status_do_not_disturb",
+  "no_success_operator_call",
+]
+
+for (const finish_reason of legacyManagerMissReasons) {
+  const res = verifyCall(
+    { ...started, attempts: 1, reason: "after_hours" },
+    {
+      finish_time: "2026-12-23 14:01:00",
+      finish_reason,
+    },
+    now,
+    { callFrom: now },
+  )
+  assert.equal(res.status, "pending", `status for ${finish_reason}`)
+  assert.equal(res.last_error, "manager_no_answer", `last_error for ${finish_reason}`)
+  assert.equal(
+    new Date(res.next_attempt_at).getTime() - now.getTime(),
+    10 * 60 * 1000,
+    `delay for ${finish_reason}`,
+  )
+}
+
+// Legacy client-miss: subscriber_not_responsible -> 60 minutes delay
+const legacyClientMiss = verifyCall(
+  { ...started, attempts: 1, reason: "operators_no_answer" },
+  {
+    finish_time: "2026-12-23 14:01:00",
+    finish_reason: "subscriber_not_responsible",
+  },
+  now,
+  { callFrom: now },
+)
+assert.equal(legacyClientMiss.status, "pending")
+assert.equal(legacyClientMiss.last_error, "client_no_answer")
+assert.equal(
+  new Date(legacyClientMiss.next_attempt_at).getTime() - now.getTime(),
+  60 * 60 * 1000,
+)
+
+// Legacy client-miss: missing finish_reason -> 60 minutes delay
+const legacyClientMissMissingReason = verifyCall(
+  { ...started, attempts: 1, reason: "after_hours" },
+  {
+    finish_time: "2026-12-23 14:01:00",
+  },
+  now,
+  { callFrom: now },
+)
+assert.equal(legacyClientMissMissingReason.status, "pending")
+assert.equal(legacyClientMissMissingReason.last_error, "client_no_answer")
+assert.equal(
+  new Date(legacyClientMissMissingReason.next_attempt_at).getTime() - now.getTime(),
+  60 * 60 * 1000,
+)
+
+// Max attempts behavior for both chat and legacy
+const chatMaxAttempts = verifyCall(
+  { ...started, attempts: 3, reason: "client_chat_request" },
+  {
+    finish_time: "2026-12-23 14:01:00",
+    employees: [{ is_answered: false, is_talked: false }],
+  },
+  now,
+  { callFrom: now },
+)
+assert.equal(chatMaxAttempts.status, "failed")
+assert.equal(chatMaxAttempts.last_error, "max_attempts")
+
+const legacyMaxAttempts = verifyCall(
+  { ...started, attempts: 3, reason: "after_hours" },
+  {
+    finish_time: "2026-12-23 14:01:00",
+    finish_reason: "operator_busy",
+  },
+  now,
+  { callFrom: now },
+)
+assert.equal(legacyMaxAttempts.status, "failed")
+assert.equal(legacyMaxAttempts.last_error, "max_attempts")
+
+// Legacy talk behavior
+const legacyTalked = verifyCall(
+  { ...started, reason: "after_hours" },
+  {
+    finish_time: "2026-12-23 14:01:00",
+    employees: [{ employee_id: 8, is_answered: true, is_talked: true }],
+  },
+  now,
+  { callFrom: now },
+)
+assert.equal(legacyTalked.status, "done")
+assert.equal(legacyTalked.employee_id, 8)
 
 const failed = applyCallResult(
   { status: "calling", attempts: 2 },

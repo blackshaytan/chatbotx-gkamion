@@ -9,6 +9,12 @@ const CALLING_STALE_MS = 15 * 60 * 1000
 const MANAGER_RETRY_MS = 10 * 60 * 1000
 const CLIENT_RETRY_MS = 60 * 60 * 1000
 const TWO_WORKING_DAYS = 2
+const MANAGER_MISS_FINISH_REASONS = new Set([
+  "operator_busy",
+  "operator_channels_busy",
+  "employee_status_do_not_disturb",
+  "no_success_operator_call",
+])
 
 const parseTime = (value) => {
   const date = value instanceof Date ? value : new Date(value)
@@ -197,7 +203,12 @@ const verifyCall = (row, report, now, nextWindow) => {
   if (attempts >= MAX_ATTEMPTS) {
     return { ...row, status: "failed", last_error: "max_attempts" }
   }
-  const managerMissed = !reportManagerAnswered(report)
+  // Legacy reasons dial the client first, so an unanswered employee leg
+  // does not tell who missed the call: only finish_reason does.
+  const managerMissed =
+    row.reason === "client_chat_request"
+      ? !reportManagerAnswered(report)
+      : MANAGER_MISS_FINISH_REASONS.has(report?.finish_reason)
   const delay = managerMissed ? MANAGER_RETRY_MS : CLIENT_RETRY_MS
   const retryAt = new Date(now.getTime() + delay)
   const notBefore =
