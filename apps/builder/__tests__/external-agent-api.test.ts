@@ -13,6 +13,7 @@ import {
 
 const {
   externalAgentService,
+  managerCallbackService,
   findWorkspaceByTokenHash,
   isWorkspaceScheduledForDeletion,
   getAccessState,
@@ -26,6 +27,9 @@ const {
     test: vi.fn(),
     handover: vi.fn(),
   },
+  managerCallbackService: {
+    request: vi.fn(),
+  },
   findWorkspaceByTokenHash: vi.fn(),
   isWorkspaceScheduledForDeletion: vi.fn(),
   getAccessState: vi.fn(),
@@ -36,6 +40,7 @@ const {
 
 vi.mock("@chatbotx.io/business", () => ({
   externalAgentService,
+  managerCallbackService,
   workspaceApiTokenService: { findWorkspaceByTokenHash },
   isWorkspaceScheduledForDeletion,
   userQuotaService: { getAccessState },
@@ -81,9 +86,12 @@ vi.mock("@/middlewares/auth", () => ({
 
 const TOKEN_HEADERS = new Headers({ Authorization: "Bearer cbx_ws_fixture" })
 
-const authResult = (scopes: string[] | null) => ({
+const authResult = (
+  scopes: string[] | null,
+  permission: "full" | "read_only" = "full",
+) => ({
   workspace: { id: "ws-1", ownerId: "owner-1" },
-  apiToken: { id: "token-1", permission: "full", scopes },
+  apiToken: { id: "token-1", permission, scopes },
 })
 
 const settings = {
@@ -113,12 +121,13 @@ beforeEach(() => {
 })
 
 describe("external agent public API", () => {
-  test("registers four procedures on the expected methods and paths", () => {
+  test("registers five procedures on the expected methods and paths", () => {
     expect(Object.keys(externalAgentPublicRouter)).toEqual([
       "get",
       "update",
       "test",
       "handover",
+      "requestCallback",
     ])
     expect(externalAgentPublicRouter.get["~orpc"].route).toMatchObject({
       method: "GET",
@@ -135,6 +144,12 @@ describe("external agent public API", () => {
     expect(externalAgentPublicRouter.handover["~orpc"].route).toMatchObject({
       method: "POST",
       path: "/v1/conversations/{conversationId}/external-agent-handover",
+    })
+    expect(
+      externalAgentPublicRouter.requestCallback["~orpc"].route,
+    ).toMatchObject({
+      method: "POST",
+      path: "/v1/conversations/{conversationId}/manager-callback",
     })
   })
 
@@ -325,6 +340,91 @@ describe("external agent public API", () => {
       ),
     ).rejects.toThrow()
     expect(externalAgentService.update).not.toHaveBeenCalled()
+  })
+
+  test("requestCallback is refused to a token without the inbox scope", async () => {
+    findWorkspaceByTokenHash.mockResolvedValue(authResult(["settings"]))
+
+    await expect(
+      call(
+        externalAgentPublicRouter.requestCallback,
+        {
+          conversationId: "42",
+          purpose: "order status",
+          clientTone: "calm",
+          importance: "normal",
+          advice: "confirm the order number",
+        },
+        { context: { headers: TOKEN_HEADERS } },
+      ),
+    ).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      message: "Token is not authorized for the 'inbox' scope",
+    })
+    expect(managerCallbackService.request).not.toHaveBeenCalled()
+  })
+
+  test("requestCallback is refused to a read_only token", async () => {
+    findWorkspaceByTokenHash.mockResolvedValue(
+      authResult(["inbox"], "read_only"),
+    )
+
+    await expect(
+      call(
+        externalAgentPublicRouter.requestCallback,
+        {
+          conversationId: "42",
+          purpose: "order status",
+          clientTone: "calm",
+          importance: "normal",
+          advice: "confirm the order number",
+        },
+        { context: { headers: TOKEN_HEADERS } },
+      ),
+    ).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      message: "Read-only token cannot perform this operation",
+    })
+    expect(managerCallbackService.request).not.toHaveBeenCalled()
+  })
+
+  test("requestCallback marks the operation as a default MCP tool", () => {
+    expect(
+      externalAgentPublicRouter.requestCallback["~orpc"].route.spec,
+    ).toBeTypeOf("function")
+  })
+
+  test("requestCallback passes the workspace from the token to the service", async () => {
+    findWorkspaceByTokenHash.mockResolvedValue(authResult(["inbox"]))
+    managerCallbackService.request.mockResolvedValue({
+      status: "queued",
+      conversationId: "42",
+      openNow: true,
+      callFrom: "2026-12-23T14:00:00+03:00",
+      callUntil: "2026-12-23T19:00:00+03:00",
+      clientMessage: "Менеджер перезвонит вам сегодня до 19:00 по Москве.",
+    })
+
+    const result = await call(
+      externalAgentPublicRouter.requestCallback,
+      {
+        conversationId: "42",
+        purpose: "order status",
+        clientTone: "tense",
+        importance: "high",
+        advice: "confirm the order number",
+      },
+      { context: { headers: TOKEN_HEADERS } },
+    )
+
+    expect(managerCallbackService.request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: "ws-1",
+        conversationId: "42",
+        clientTone: "tense",
+      }),
+    )
+    expect(result).toMatchObject({ status: "queued" })
   })
 })
 
