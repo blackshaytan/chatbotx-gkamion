@@ -8,7 +8,38 @@ const MAX_ATTEMPTS = 3
 const CALLING_STALE_MS = 15 * 60 * 1000
 const MANAGER_RETRY_MS = 10 * 60 * 1000
 const CLIENT_RETRY_MS = 60 * 60 * 1000
+const CONTRACT_RETRY_MS = 30 * 60 * 1000
+const CONTRACT_ALERT_INTERVAL_MS = 60 * 60 * 1000
+const VERIFY_DEADLINE_MS = 30 * 60 * 1000
 const TWO_WORKING_DAYS = 2
+const EPOCH_RE = /^\d{9,13}$/
+const EPOCH_MS_FLOOR = 1e11
+// Novofon mnemonics meaning our request or account is wrong, so another attempt
+// cannot succeed until someone fixes it. Errors caused by one client's data
+// (blacklist, own number, TTS text) are deliberately absent.
+const CONTRACT_ERROR_CODES = new Set([
+  "data_type_error",
+  "invalid_parameter_value",
+  "invalid_parameters_combination",
+  "required_parameter_missed",
+  "unexpected_parameters",
+  "invalid_request",
+  "parse_error",
+  "method_not_found",
+  "media_file_not_found",
+  "scenario_not_found",
+  "employee_not_found",
+  "no_active_phone_number",
+  "virtual_phone_number_not_found",
+  "access_token_expired",
+  "access_token_blocked",
+  "access_token_invalid",
+  "auth_error",
+  "ip_not_whitelisted",
+  "forbidden",
+  "component_disabled",
+  "account_inactive",
+])
 const MANAGER_MISS_FINISH_REASONS = new Set([
   "operator_busy",
   "operator_channels_busy",
@@ -17,7 +48,15 @@ const MANAGER_MISS_FINISH_REASONS = new Set([
 ])
 
 const parseTime = (value) => {
-  const date = value instanceof Date ? value : new Date(value)
+  if (value === null || value === undefined || value === "") {
+    return null
+  }
+  let input = value
+  if (EPOCH_RE.test(String(value))) {
+    const epoch = Number(value)
+    input = epoch < EPOCH_MS_FLOOR ? epoch * 1000 : epoch
+  }
+  const date = input instanceof Date ? input : new Date(input)
   return Number.isNaN(date.getTime()) ? null : date
 }
 
@@ -133,22 +172,67 @@ const claimPending = (row) => {
   return { ...row, status: "calling" }
 }
 
+const toErrorToken = (value) =>
+  String(value || "")
+    .replace(/[^A-Za-z0-9_.-]/g, "")
+    .slice(0, 64)
+
+// Code and field name only: Novofon error values may carry client data.
+const describeError = ({ error, errorCode, errorField }) => {
+  const code = toErrorToken(errorCode)
+  if (!code) {
+    return error || "novofon_error"
+  }
+  const field = toErrorToken(errorField)
+  return field ? `${code}:${field}` : code
+}
+
+// A rejected `contact` is that client's bad number, except a wrong JSON type.
+const isContractError = ({ errorCode, errorField }) =>
+  CONTRACT_ERROR_CODES.has(errorCode) &&
+  (errorField !== "contact" || errorCode === "data_type_error")
+
+// Returns the alert text at most once per hour, otherwise an empty string.
+const takeContractAlert = (state, result, now) => {
+  if (!isContractError(result)) {
+    return ""
+  }
+  const lastAlertAt = Number(state.lastContractAlertAt || 0)
+  if (now.getTime() - lastAlertAt < CONTRACT_ALERT_INTERVAL_MS) {
+    return ""
+  }
+  state.lastContractAlertAt = now.getTime()
+  return `Очередь обратных звонков: Novofon отклоняет запросы, ошибка ${describeError(result)}. Заявки остаются в очереди.`
+}
+
 const applyCallResult = (row, result, now) => {
-  const attempts = Number(row.attempts || 0) + 1
+  const previousAttempts = Number(row.attempts || 0)
+  const attempts = previousAttempts + 1
   if (result.error || !result.callSessionId) {
+    if (isContractError(result)) {
+      return {
+        ...row,
+        status: "pending",
+        attempts: previousAttempts,
+        last_error: describeError(result),
+        next_attempt_at: new Date(
+          now.getTime() + CONTRACT_RETRY_MS,
+        ).toISOString(),
+      }
+    }
     if (attempts >= MAX_ATTEMPTS) {
       return {
         ...row,
         status: "failed",
         attempts,
-        last_error: result.error || "novofon_error",
+        last_error: describeError(result),
       }
     }
     return {
       ...row,
       status: "pending",
       attempts,
-      last_error: result.error || "novofon_error",
+      last_error: describeError(result),
       next_attempt_at: new Date(now.getTime() + MANAGER_RETRY_MS).toISOString(),
     }
   }
@@ -159,6 +243,7 @@ const applyCallResult = (row, result, now) => {
     call_session_id: result.callSessionId,
     employee_id: result.employeeId || row.employee_id || null,
     last_error: null,
+    next_attempt_at: new Date(now.getTime() + VERIFY_DEADLINE_MS).toISOString(),
   }
 }
 
@@ -177,7 +262,44 @@ const reportManagerAnswered = (report) =>
       report.employees.some((employee) => employee.is_answered),
   )
 
+// While `verifying`, next_attempt_at is the deadline for the report to appear.
+const awaitReport = (row, now) => {
+  const deadline = parseTime(row.next_attempt_at)
+  if (!deadline) {
+    return {
+      ...row,
+      status: "verifying",
+      next_attempt_at: new Date(
+        now.getTime() + VERIFY_DEADLINE_MS,
+      ).toISOString(),
+    }
+  }
+  if (now < deadline) {
+    return { ...row, status: "verifying" }
+  }
+  // The call may have happened: never redial automatically, staff checks it.
+  return { ...row, status: "failed", last_error: "report_missing" }
+}
+
+// Chat retries reuse request_id, so it is only a fallback for rows without a session id.
+const matchReport = (reports, row) => {
+  const data = reports?.data || reports
+  const list = Array.isArray(data) ? data : []
+  const sessionId = String(row?.call_session_id || "")
+  const requestId = String(row?.request_id || "")
+  return (
+    list.find((item) =>
+      sessionId
+        ? String(item.call_session_id || item.id || "") === sessionId
+        : requestId !== "" && String(item.call_api_external_id || "") === requestId,
+    ) || null
+  )
+}
+
 const verifyCall = (row, report, now, nextWindow) => {
+  if (!report) {
+    return awaitReport(row, now)
+  }
   if (reportTalked(report)) {
     const talked = (report.employees || []).find(
       (employee) => employee.is_talked,
@@ -248,13 +370,45 @@ const isExpired = (row, now, workingDaysBetween) => {
   return workingDaysBetween(created, now) > TWO_WORKING_DAYS
 }
 
+// Carries the client phone: send it to ChatbotX only, never to alerts or logs.
+const buildStaffTask = (row) => {
+  const cause = row.taskReason || row.last_error || "unknown"
+  const requestedAt = parseTime(row.event_datetime)
+  const requestedAtText = requestedAt
+    ? requestedAt.toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })
+    : "не указано"
+  const lines = [
+    `Причина: ${cause}`,
+    `Тип заявки: ${row.reason || "не указан"}`,
+    `Телефон клиента: ${row.phone || "не указан"}`,
+    `Время заявки (МСК): ${requestedAtText}`,
+    `Попыток: ${Number(row.attempts || 0)}`,
+  ]
+  if (cause === "report_missing") {
+    lines.push(
+      "Звонок мог состояться: проверьте журнал Novofon перед перезвоном.",
+    )
+  }
+  return {
+    title: "Обратный звонок не выполнен",
+    description: lines.join("\n"),
+    priority: "high",
+    contactId: row.contact_id || undefined,
+    conversationId: row.conversation_id || undefined,
+  }
+}
+
 module.exports = {
   ACTIVE_STATUSES,
   acceptChatRequest,
   applyCallResult,
+  buildStaffTask,
   claimPending,
   inspectCalling,
   isExpired,
+  matchReport,
+  parseTime,
   sortQueue,
+  takeContractAlert,
   verifyCall,
 }

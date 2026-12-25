@@ -52,6 +52,34 @@ def if_true(node_id: str, name: str, expr: str, position: list[int]) -> dict:
     }
 
 
+def staff_task_request(node_id: str, name: str, position: list[int]) -> dict:
+    return {
+        "parameters": {
+            "method": "POST",
+            "url": "={{ $env.CHATBOTX_CALLBACK_TASK_URL }}",
+            "sendHeaders": True,
+            "headerParameters": {
+                "parameters": [
+                    {
+                        "name": "Authorization",
+                        "value": "={{ 'Bearer ' + $env.CHATBOTX_CALLBACK_TASK_TOKEN }}",
+                    }
+                ]
+            },
+            "sendBody": True,
+            "specifyBody": "json",
+            "jsonBody": "={{ { ...$json.task, assigneeUserId: $env.CHATBOTX_CALLBACK_TASK_USER_ID } }}",
+            "options": {"timeout": 15000},
+        },
+        "id": node_id,
+        "name": name,
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.4,
+        "position": position,
+        "onError": "continueRegularOutput",
+    }
+
+
 ACCEPT_CODE = f"""
 {inline(SCHEDULE_JS)}
 {inline(QUEUE_JS)}
@@ -128,8 +156,10 @@ const rows = $('Read Schedule').all().map((item) => item.json);
 const index = indexSchedule(rows);
 const now = new Date();
 const pending = [...new Map($input.all().map((item) => item.json).filter((row) => row && row.id).map((row) => [row.id, row])).values()];
+const verifications = [];
 const other = [];
 const calls = [];
+const toTask = (row, taskReason) => ({{ json: {{ ...row, dispatch: 'task', taskReason, task: buildStaffTask({{ ...row, taskReason }}) }} }});
 let openQueue = 0;
 for (const row of sortQueue(pending)) {{
   if (row.status === 'done' || row.status === 'failed') {{
@@ -143,25 +173,25 @@ for (const row of sortQueue(pending)) {{
   if (row.status === 'calling') {{
     const inspected = inspectCalling(row, now);
     if (inspected.action === 'task' && row.last_error !== 'calling_without_session') {{
-      other.push({{ json: {{ ...inspected.row, dispatch: 'task', taskReason: 'calling_without_session' }} }});
+      other.push(toTask(inspected.row, 'calling_without_session'));
     }}
     continue;
   }}
   if (row.status === 'verifying') {{
-    other.push({{ json: {{ ...row, dispatch: 'verify' }} }});
+    verifications.push({{ json: {{ ...row, dispatch: 'verify' }} }});
     continue;
   }}
   if (row.status !== 'pending') continue;
   const created = parseTime(row.event_datetime);
   if (created && workingDaysBetween(index, created, now) > 2) {{
-    other.push({{ json: {{ ...row, dispatch: 'task', taskReason: 'expired' }} }});
+    other.push(toTask(row, 'expired'));
     continue;
   }}
   if (row.call_until && new Date(row.call_until) < now && row.last_error !== 'window_missed') {{
-    other.push({{ json: {{ ...row, dispatch: 'task', taskReason: 'window_missed' }} }});
+    other.push(toTask(row, 'window_missed'));
   }}
-  const notBefore = row.next_attempt_at || row.callback_not_before;
-  if (notBefore && new Date(notBefore) > now) continue;
+  const notBefore = parseTime(row.next_attempt_at || row.callback_not_before);
+  if (notBefore && notBefore > now) continue;
   if (!isOpenAt(index, now)) continue;
   calls.push({{ json: {{ ...row, dispatch: row.reason === 'client_chat_request' ? 'scenario' : 'legacy' }} }});
 }}
@@ -169,7 +199,9 @@ const state = $getWorkflowStaticData('global');
 if (openQueue > 0 && isOpenAt(index, now)) {{
   // availability is decided later; keep a timestamp only when a previous run saw nobody ready
 }}
-return [...other.slice(0, 10), ...calls.slice(0, Number($env.NOVOFON_CALLBACK_MAX_PARALLEL || 2))];
+// One new call per run: simultaneous calls collide on operator_busy. 0 stops dialing.
+const newCalls = Math.min(1, Number($env.NOVOFON_CALLBACK_MAX_PARALLEL || 1));
+return [...verifications, ...other.slice(0, 10), ...calls.slice(0, newCalls)];
 """
 
 
@@ -477,16 +509,13 @@ def dispatcher_workflow() -> dict:
             },
             {
                 "parameters": {
+                    "mode": "runOnceForEachItem",
                     "jsCode": f"""
 {inline(SCHEDULE_JS)}
 {inline(QUEUE_JS)}
 const row = $('Select Due Work').item.json;
 const reports = $json.result?.data || $json.result || [];
-const list = Array.isArray(reports) ? reports : [];
-const report = list.find((item) => String(item.call_session_id || item.id || '') === String(row.call_session_id || '') || (row.request_id && String(item.call_api_external_id || '') === String(row.request_id))) || null;
-if (!report) {{
-  return {{ json: {{ ...row, status: 'verifying' }} }};
-}}
+const report = matchReport(reports, row);
 let nextWindow = null;
 try {{
   const index = indexSchedule($('Read Schedule').all().map((item) => item.json));
@@ -537,31 +566,7 @@ return {{ json: updated }};
                 "typeVersion": 1.1,
                 "position": [1540, 160],
             },
-            {
-                "parameters": {
-                    "method": "POST",
-                    "url": "={{ $env.CHATBOTX_CALLBACK_TASK_URL }}",
-                    "sendHeaders": True,
-                    "headerParameters": {
-                        "parameters": [
-                            {
-                                "name": "Authorization",
-                                "value": "={{ 'Bearer ' + $env.CHATBOTX_CALLBACK_TASK_TOKEN }}",
-                            }
-                        ]
-                    },
-                    "sendBody": True,
-                    "specifyBody": "json",
-                    "jsonBody": """={{ { title: 'Обратный звонок не выполнен', description: 'Причина: ' + ($json.taskReason || $json.last_error || 'unknown'), priority: 'high', assigneeUserId: $env.CHATBOTX_CALLBACK_TASK_USER_ID, contactId: $json.contact_id || undefined, conversationId: $json.conversation_id || undefined } }}""",
-                    "options": {"timeout": 15000},
-                },
-                "id": "draft-create-task",
-                "name": "Create Staff Task",
-                "type": "n8n-nodes-base.httpRequest",
-                "typeVersion": 4.4,
-                "position": [1100, 420],
-                "onError": "continueRegularOutput",
-            },
+            staff_task_request("draft-create-task", "Create Staff Task", [1100, 420]),
             {
                 "parameters": {
                     "operation": "update",
@@ -581,6 +586,8 @@ return {{ json: updated }};
                         "value": {
                             "status": "={{ $('Select Due Work').item.json.taskReason === 'window_missed' ? $('Select Due Work').item.json.status : 'failed' }}",
                             "last_error": "={{ $('Select Due Work').item.json.taskReason || 'task' }}",
+                            # A missed window is reported once, even if later errors replace last_error.
+                            "call_until": "={{ $('Select Due Work').item.json.taskReason === 'window_missed' ? '' : ($('Select Due Work').item.json.call_until || '') }}",
                         },
                     },
                 },
@@ -632,31 +639,39 @@ return {{ json: updated }};
             },
             {
                 "parameters": {
-                    "jsCode": """
+                    "mode": "runOnceForEachItem",
+                    "jsCode": f"""
+{inline(QUEUE_JS)}
 const GROUP_ID = Number($env.NOVOFON_OPERATOR_GROUP_ID || 0);
 if (!GROUP_ID) {{
   throw new Error('NOVOFON_OPERATOR_GROUP_ID is not set');
 }}
 const item = $('Select Due Work').item.json;
 const data = $json.result?.data;
-if (!Array.isArray(data)) {
+const state = $getWorkflowStaticData('global');
+if (!Array.isArray(data)) {{
+  // A dead token fails here, before any call is attempted.
+  const failure = $json.error?.data || {{}};
+  const alertText = takeContractAlert(state, {{ errorCode: failure.mnemonic, errorField: failure.field }}, new Date());
+  if (alertText) {{
+    return {{ json: {{ ...item, dispatch: 'alert', alertText, employeeId: 0 }} }};
+  }}
   throw new Error('get.employees failed');
-}
+}}
 const members = data.filter((e) => (e.groups || []).some((g) => g.group_id === GROUP_ID));
 const ready = members.filter((e) => e.status === 'available' && e.calls_available).map((e) => e.id).sort((a, b) => a - b);
-const state = $getWorkflowStaticData('global');
-if (!ready.length) {
+if (!ready.length) {{
   if (!state.noOperatorSince) state.noOperatorSince = Date.now();
   const alert = Date.now() - Number(state.noOperatorSince) >= 30 * 60 * 1000;
-  return { json: { ...item, dispatch: alert ? 'alert' : 'wait', last_error: 'no_available_operator', employeeId: 0 } };
-}
+  return {{ json: {{ ...item, dispatch: alert ? 'alert' : 'wait', last_error: 'no_available_operator', employeeId: 0 }} }};
+}}
 state.noOperatorSince = 0;
 let employeeId = 0;
-if (item.dispatch === 'legacy') {
+if (item.dispatch === 'legacy') {{
   employeeId = ready.find((id) => id > Number(state.lastEmployeeId || 0)) ?? ready[0];
   state.lastEmployeeId = employeeId;
-}
-return { json: { ...item, employeeId, claimed: true } };
+}}
+return {{ json: {{ ...item, employeeId, claimed: true }} }};
 """
                 },
                 "id": "draft-ready",
@@ -683,7 +698,7 @@ return { json: { ...item, employeeId, claimed: true } };
                     "url": "={{ $env.CALLBACK_ALERT_URL }}",
                     "sendBody": True,
                     "specifyBody": "json",
-                    "jsonBody": "={{ { text: 'Очередь обратных звонков: все операторы недоступны больше 30 минут.' } }}",
+                    "jsonBody": "={{ { text: $json.alertText || 'Очередь обратных звонков: все операторы недоступны больше 30 минут.' } }}",
                     "options": {"timeout": 10000},
                 },
                 "id": "draft-alert",
@@ -751,12 +766,18 @@ return { json: { ...item, employeeId, claimed: true } };
             },
             {
                 "parameters": {
+                    "mode": "runOnceForEachItem",
                     "jsCode": f"""
 {inline(QUEUE_JS)}
 const started = $json.result?.data?.call_session_id || $json.result?.call_session_id;
 const row = $('Check Group Ready').item.json;
-const updated = applyCallResult(row, started ? {{ callSessionId: started, employeeId: row.employeeId || null }} : {{ error: $json.error?.message || 'novofon_error' }}, new Date());
-return {{ json: updated }};
+const result = started
+  ? {{ callSessionId: started, employeeId: row.employeeId || null }}
+  : {{ error: $json.error?.message || 'novofon_error', errorCode: $json.error?.data?.mnemonic, errorField: $json.error?.data?.field }};
+const now = new Date();
+const updated = applyCallResult(row, result, now);
+const alertText = started ? '' : takeContractAlert($getWorkflowStaticData('global'), result, now);
+return {{ json: {{ ...updated, alertText }} }};
 """
                 },
                 "id": "draft-apply-call",
@@ -797,6 +818,30 @@ return {{ json: updated }};
                 "typeVersion": 1.1,
                 "position": [2640, 240],
             },
+            if_true(
+                "draft-contract-alert",
+                "Contract Alert?",
+                "={{ Boolean($json.alertText) }}",
+                [2640, 420],
+            ),
+            {
+                "parameters": {
+                    "mode": "runOnceForAllItems",
+                    # Fed only by the two save nodes, so `failed` here means newly failed.
+                    "jsCode": f"""
+{inline(QUEUE_JS)}
+return $input.all()
+  .filter((item) => item.json.status === 'failed')
+  .map((item) => ({{ json: {{ task: buildStaffTask(item.json) }} }}));
+""",
+                },
+                "id": "draft-build-failed-task",
+                "name": "Build Failed Task",
+                "type": "n8n-nodes-base.code",
+                "typeVersion": 2,
+                "position": [2860, 160],
+            },
+            staff_task_request("draft-create-failed-task", "Create Failed Task", [3080, 160]),
         ],
         "connections": {
             "Every 5 Minutes": {
@@ -875,7 +920,25 @@ return {{ json: updated }};
                 "main": [[{"node": "Apply Call Result", "type": "main", "index": 0}]]
             },
             "Apply Call Result": {
-                "main": [[{"node": "Save Call Result", "type": "main", "index": 0}]]
+                "main": [[
+                    {"node": "Save Call Result", "type": "main", "index": 0},
+                    {"node": "Contract Alert?", "type": "main", "index": 0},
+                ]]
+            },
+            "Contract Alert?": {
+                "main": [
+                    [{"node": "Alert Manager", "type": "main", "index": 0}],
+                    [],
+                ]
+            },
+            "Save Verify": {
+                "main": [[{"node": "Build Failed Task", "type": "main", "index": 0}]]
+            },
+            "Save Call Result": {
+                "main": [[{"node": "Build Failed Task", "type": "main", "index": 0}]]
+            },
+            "Build Failed Task": {
+                "main": [[{"node": "Create Failed Task", "type": "main", "index": 0}]]
             },
         },
         "settings": {"executionOrder": "v1"},
