@@ -34,6 +34,7 @@ exports[`default tool set > operation ids match the curated snapshot 1`] = `
   "conversations.replyChannels",
   "errorLogs.list",
   "externalAgent.handover",
+  "externalAgent.requestCallback",
   "externalCrm.getCustomer",
   "externalCrm.getOrderHistory",
   "externalCrm.syncCustomer",

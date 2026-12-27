@@ -201,6 +201,7 @@
   "manageSidebar.saasGroup",
   "messages.dromContext.listingLine",
   "messages.historyDepth",
+  "messages.input.replyChannelEmail",
   "messenger.title",
   "metaCatalog.connectionInfo.authModes.fbe",
   "metaCatalog.connectionInfo.authModes.oauth",

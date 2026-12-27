@@ -910,6 +910,9 @@ chatbotx conversations thread-control add <id> --contactInboxId <id> --action ta
 ```bash
 chatbotx conversations external-agent-handover add <conversationId> --reason "<text>" [--category <category>]
 # Pauses the bot without automatic resume and saves the reason and category as a note. --category: urgent|return|payment|orderStatus|delivery|priceAndTerm|other (default other). Called by the external AI agent; see docs/external-agent.md
+
+chatbotx conversations manager-callback add <conversationId> --purpose "<text>" --clientTone calm|tense|irritated|angry|unclear --importance low|normal|high|urgent --advice "<text>" [--phone <e164>]
+# Queues a live manager callback and returns status plus clientMessage. Repeat clientMessage unchanged. --phone must be the contact card number or a number from this conversation. See docs/external-agent.md
 ```
 
 ### `workspace` settings (scope `settings`)

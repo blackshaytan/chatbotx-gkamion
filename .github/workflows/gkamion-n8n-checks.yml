@@ -1,0 +1,51 @@
+name: GKamion n8n checks
+
+# Light checks for the n8n callback workflows. Runs here instead of on the
+# VPS, which hosts production services (ChatbotX, n8n, Hermes, telephony).
+on:
+  push:
+    branches: [feat/manager-callback]
+    paths:
+      - deploy/gkamion/n8n/**
+      - .github/workflows/gkamion-n8n-checks.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gkamion-n8n-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  n8n:
+    name: n8n callback tests and draft freshness
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Test PVZ schedule
+        run: node deploy/gkamion/n8n/test-pvz-schedule.js
+
+      - name: Test callback queue
+        run: node deploy/gkamion/n8n/test-callback-queue.js
+
+      - name: Test dispatcher payload
+        run: node deploy/gkamion/n8n/test-dispatcher-payload.js
+
+      - name: Rebuild draft workflows
+        run: python3 deploy/gkamion/n8n/build-draft-workflows.py
+
+      - name: Fail if generated drafts are stale
+        run: git diff --exit-code

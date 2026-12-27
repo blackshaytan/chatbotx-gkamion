@@ -179,7 +179,7 @@ export const conversationsPublicRouter = {
     .route({
       method: "GET",
       path: "/v1/conversations/{id}/reply-channels",
-      summary: "List reply channels for a conversation",
+      summary: "List reply channels for conversation",
       description:
         "Returns the channels the caller may reply on for this contact, plus a suggested `defaultInboxId`. Non-SMTP channels appear only when a ContactInbox already exists. Email appears when the contact has an email and a usable SMTP mailbox (personal for a member viewer, otherwise the oldest shared); the first send with that `inboxId` creates the ContactInbox. Pass a chosen `inboxId` to `messages.create`. Get the conversation id from `conversations.list`.",
       tags: ["Conversations"],

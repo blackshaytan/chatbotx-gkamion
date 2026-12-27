@@ -185,3 +185,98 @@ export const externalAgentHandoverOutputSchema = z.object({
     .literal(false)
     .describe("Always `false`: the bot is paused for this conversation."),
 })
+
+export const managerCallbackTones = z.enum([
+  "calm",
+  "tense",
+  "irritated",
+  "angry",
+  "unclear",
+])
+export const managerCallbackImportance = z.enum([
+  "low",
+  "normal",
+  "high",
+  "urgent",
+])
+export const managerCallbackStatuses = z.enum([
+  "queued",
+  "alreadyQueued",
+  "phoneRequired",
+  "phoneNotAllowed",
+  "blocked",
+  "notConfigured",
+  "unavailable",
+])
+
+const PURPOSE_MAX_LENGTH = 120
+const ADVICE_MAX_LENGTH = 160
+const PHONE_MAX_LENGTH = 32
+
+export const managerCallbackInputSchema = z.object({
+  conversationId: zodBigintAsString().describe(
+    "Conversation where the client asked for a callback. Get it from `conversations.list`, or from the run context the platform sent to the agent.",
+  ),
+  purpose: z
+    .string()
+    .trim()
+    .min(1)
+    .max(PURPOSE_MAX_LENGTH)
+    .describe(
+      "Why the client asked to be called back, up to 120 characters. Spoken to the manager.",
+    ),
+  clientTone: managerCallbackTones.describe(
+    "How the client sounded: `calm`, `tense`, `irritated`, `angry`, or `unclear`.",
+  ),
+  importance: managerCallbackImportance.describe(
+    "How urgent the callback is: `low`, `normal`, `high`, or `urgent`.",
+  ),
+  advice: z
+    .string()
+    .trim()
+    .min(1)
+    .max(ADVICE_MAX_LENGTH)
+    .describe(
+      "Short advice for the manager, up to 160 characters. Spoken before the client is dialled.",
+    ),
+  phone: z
+    .string()
+    .trim()
+    .min(1)
+    .max(PHONE_MAX_LENGTH)
+    .optional()
+    .describe(
+      "Optional Russian phone number if the client named a different one. Must be the contact card number or a number from an incoming message in this conversation.",
+    ),
+})
+
+export const managerCallbackOutputSchema = z.object({
+  status: managerCallbackStatuses.describe(
+    "`queued` when a new callback was stored, `alreadyQueued` when one was already waiting, otherwise why the request was refused.",
+  ),
+  conversationId: z.string().describe("Id of the conversation."),
+  openNow: z
+    .boolean()
+    .nullable()
+    .describe(
+      "Whether the pickup point is open now, as computed by the callback queue. Null when the request was not queued.",
+    ),
+  callFrom: z
+    .string()
+    .nullable()
+    .describe(
+      "ISO start of the window when the manager will call, or null when the request was not queued.",
+    ),
+  callUntil: z
+    .string()
+    .nullable()
+    .describe(
+      "ISO end of the window when the manager will call, or null when the request was not queued.",
+    ),
+  clientMessage: z
+    .string()
+    .nullable()
+    .describe(
+      "Ready client-facing sentence with the day and hours of the callback. Repeat it unchanged. Null when the request was not queued.",
+    ),
+})
