@@ -193,7 +193,7 @@ for (const row of sortQueue(pending)) {{
   const notBefore = parseTime(row.next_attempt_at || row.callback_not_before);
   if (notBefore && notBefore > now) continue;
   if (!isOpenAt(index, now)) continue;
-  calls.push({{ json: {{ ...row, dispatch: row.reason === 'client_chat_request' ? 'scenario' : 'legacy' }} }});
+  calls.push({{ json: {{ ...row, dispatch: 'scenario' }} }});
 }}
 const state = $getWorkflowStaticData('global');
 if (openQueue > 0 && isOpenAt(index, now)) {{
@@ -405,7 +405,7 @@ def dispatcher_workflow() -> dict:
         "nodes": [
             {
                 "parameters": {
-                    "content": "Draft dispatcher. Token comes from $env.NOVOFON_DATA_API_TOKEN. client_chat_request uses start.scenario_call. Legacy reasons keep start.employee_call.",
+                    "content": "Draft dispatcher. Token comes from $env.NOVOFON_DATA_API_TOKEN. All callback reasons use start.scenario_call; Novofon hunts the manager group.",
                     "height": 180,
                     "width": 480,
                 },
@@ -666,12 +666,7 @@ if (!ready.length) {{
   return {{ json: {{ ...item, dispatch: alert ? 'alert' : 'wait', last_error: 'no_available_operator', employeeId: 0 }} }};
 }}
 state.noOperatorSince = 0;
-let employeeId = 0;
-if (item.dispatch === 'legacy') {{
-  employeeId = ready.find((id) => id > Number(state.lastEmployeeId || 0)) ?? ready[0];
-  state.lastEmployeeId = employeeId;
-}}
-return {{ json: {{ ...item, employeeId, claimed: true }} }};
+return {{ json: {{ ...item, employeeId: 0, claimed: true }} }};
 """
                 },
                 "id": "draft-ready",
@@ -750,7 +745,7 @@ return {{ json: {{ ...item, employeeId, claimed: true }} }};
                     "url": "https://callapi-jsonrpc.novofon.ru/v4.0",
                     "sendBody": True,
                     "specifyBody": "json",
-                    "jsonBody": """={{ (() => { const row = $('Check Group Ready').item.json; const digits = String(row.phone || '').replace(/\\D/g, ''); const contact = digits.startsWith('8') && digits.length === 11 ? ('7' + digits.slice(1)) : digits; const briefing = String(row.briefing || (row.dispatch === 'scenario' ? 'Обратный звонок из чата.' : 'Обратный звонок по пропущенному вызову.')); return row.dispatch === 'scenario' ? { jsonrpc: '2.0', method: 'start.scenario_call', id: 'cb-' + row.id, params: { access_token: $env.NOVOFON_DATA_API_TOKEN, scenario_id: Number($env.NOVOFON_CALLBACK_SCENARIO_ID), virtual_phone_number: $env.NOVOFON_VIRTUAL_PHONE, contact, first_call: 'employee', direction: 'out', employee_message: { type: 'tts', value: briefing }, contact_message: { type: 'tts', value: 'Здравствуйте, это магазин. Соединяем с менеджером.' }, external_id: row.request_id } } : { jsonrpc: '2.0', method: 'start.employee_call', id: 'cb-' + row.id, params: { access_token: $env.NOVOFON_DATA_API_TOKEN, first_call: $env.NOVOFON_CALLBACK_FIRST_CALL || 'contact', virtual_phone_number: $env.NOVOFON_VIRTUAL_PHONE, contact, employee: { id: Number(row.employeeId || 0) } } }; })() }}""",
+                    "jsonBody": """={{ (() => { const row = $('Check Group Ready').item.json; const digits = String(row.phone || '').replace(/\\D/g, ''); const contact = digits.startsWith('8') && digits.length === 11 ? ('7' + digits.slice(1)) : digits; const briefing = String(row.briefing || (row.reason === 'client_chat_request' ? 'Обратный звонок из чата.' : 'Обратный звонок по пропущенному вызову.')); const externalId = String(row.request_id || '') || ('cb-' + row.id); return { jsonrpc: '2.0', method: 'start.scenario_call', id: 'cb-' + row.id, params: { access_token: $env.NOVOFON_DATA_API_TOKEN, scenario_id: Number($env.NOVOFON_CALLBACK_SCENARIO_ID), virtual_phone_number: $env.NOVOFON_VIRTUAL_PHONE, contact, first_call: 'employee', direction: 'out', employee_message: { type: 'tts', value: briefing }, contact_message: { type: 'tts', value: 'Здравствуйте, это магазин. Соединяем с менеджером.' }, external_id: externalId } }; })() }}""",
                     "options": {
                         "timeout": 15000,
                         "response": {

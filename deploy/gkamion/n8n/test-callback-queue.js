@@ -134,39 +134,35 @@ assert.equal(
   60 * 60 * 1000,
 )
 
-// Legacy manager-miss finish_reasons: 10 minutes delay
-const legacyManagerMissReasons = [
-  "operator_busy",
-  "operator_channels_busy",
-  "employee_status_do_not_disturb",
-  "no_success_operator_call",
-]
-
-for (const finish_reason of legacyManagerMissReasons) {
+// After the scenario switch every reason rings the manager first, so an
+// unanswered employee leg is a manager miss regardless of finish_reason.
+for (const reason of ["after_hours", "operators_no_answer", "client_chat_request"]) {
   const res = verifyCall(
-    { ...started, attempts: 1, reason: "after_hours" },
+    { ...started, attempts: 1, reason },
     {
       finish_time: "2026-12-23 14:01:00",
-      finish_reason,
+      finish_reason: "operator_busy",
+      employees: [{ is_answered: false, is_talked: false }],
     },
     now,
     { callFrom: now },
   )
-  assert.equal(res.status, "pending", `status for ${finish_reason}`)
-  assert.equal(res.last_error, "manager_no_answer", `last_error for ${finish_reason}`)
+  assert.equal(res.status, "pending", `status for ${reason}`)
+  assert.equal(res.last_error, "manager_no_answer", `last_error for ${reason}`)
   assert.equal(
     new Date(res.next_attempt_at).getTime() - now.getTime(),
     10 * 60 * 1000,
-    `delay for ${finish_reason}`,
+    `delay for ${reason}`,
   )
 }
 
-// Legacy client-miss: subscriber_not_responsible -> 60 minutes delay
+// Manager answered, client did not: 60 minutes delay for old reasons too.
 const legacyClientMiss = verifyCall(
   { ...started, attempts: 1, reason: "operators_no_answer" },
   {
     finish_time: "2026-12-23 14:01:00",
     finish_reason: "subscriber_not_responsible",
+    employees: [{ is_answered: true, is_talked: false }],
   },
   now,
   { callFrom: now },
@@ -178,8 +174,8 @@ assert.equal(
   60 * 60 * 1000,
 )
 
-// Legacy client-miss: missing finish_reason -> 60 minutes delay
-const legacyClientMissMissingReason = verifyCall(
+// Missing employees means the group never answered: manager miss, not client miss.
+const legacyManagerMissMissingEmployees = verifyCall(
   { ...started, attempts: 1, reason: "after_hours" },
   {
     finish_time: "2026-12-23 14:01:00",
@@ -187,11 +183,12 @@ const legacyClientMissMissingReason = verifyCall(
   now,
   { callFrom: now },
 )
-assert.equal(legacyClientMissMissingReason.status, "pending")
-assert.equal(legacyClientMissMissingReason.last_error, "client_no_answer")
+assert.equal(legacyManagerMissMissingEmployees.status, "pending")
+assert.equal(legacyManagerMissMissingEmployees.last_error, "manager_no_answer")
 assert.equal(
-  new Date(legacyClientMissMissingReason.next_attempt_at).getTime() - now.getTime(),
-  60 * 60 * 1000,
+  new Date(legacyManagerMissMissingEmployees.next_attempt_at).getTime() -
+    now.getTime(),
+  10 * 60 * 1000,
 )
 
 // Max attempts behavior for both chat and legacy
@@ -211,7 +208,7 @@ const legacyMaxAttempts = verifyCall(
   { ...started, attempts: 3, reason: "after_hours" },
   {
     finish_time: "2026-12-23 14:01:00",
-    finish_reason: "operator_busy",
+    employees: [{ is_answered: false, is_talked: false }],
   },
   now,
   { callFrom: now },
@@ -583,6 +580,24 @@ assert.equal(
   null,
 )
 
+// Legacy rows have no request_id: match the synthetic external_id from Start Call.
+const legacySyntheticReports = [
+  {
+    id: 3003,
+    call_session_id: 3003,
+    call_api_external_id: "cb-1355",
+    finish_time: "2026-12-25 12:00:00",
+    employees: [{ employee_id: 10, is_answered: true, is_talked: true }],
+  },
+]
+const matchByLegacyExternalId = matchReport(legacySyntheticReports, {
+  id: 1355,
+  call_session_id: null,
+  request_id: "",
+})
+assert.notEqual(matchByLegacyExternalId, null)
+assert.equal(matchByLegacyExternalId.call_session_id, 3003)
+
 // Wave B3: Item pairing simulation for verifying rows and reports
 // Simulates two verifying rows and two reports: asserts each row keeps its own session outcome
 const pairingRow1 = {
@@ -633,7 +648,7 @@ assert.equal(pairingOutcome1.status, "done")
 assert.equal(pairingOutcome1.employee_id, 2)
 assert.equal(pairingOutcome1.call_session_id, 9101)
 
-// Row 2 matched session 9102 (operator_busy) -> pending (manager_no_answer retry)
+// Row 2 matched session 9102 (no employee answered) -> pending (manager_no_answer retry)
 assert.equal(pairingOutcome2.id, 602)
 assert.equal(pairingOutcome2.status, "pending")
 assert.equal(pairingOutcome2.last_error, "manager_no_answer")

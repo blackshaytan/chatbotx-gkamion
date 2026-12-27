@@ -40,12 +40,6 @@ const CONTRACT_ERROR_CODES = new Set([
   "component_disabled",
   "account_inactive",
 ])
-const MANAGER_MISS_FINISH_REASONS = new Set([
-  "operator_busy",
-  "operator_channels_busy",
-  "employee_status_do_not_disturb",
-  "no_success_operator_call",
-])
 
 const parseTime = (value) => {
   if (value === null || value === undefined || value === "") {
@@ -281,17 +275,29 @@ const awaitReport = (row, now) => {
   return { ...row, status: "failed", last_error: "report_missing" }
 }
 
-// Chat retries reuse request_id, so it is only a fallback for rows without a session id.
+// Retries reuse request_id, so it is only a fallback for rows without a session id.
+// Legacy webhook rows have no request_id: Start Call sends `cb-<id>` as external_id.
+const reportExternalId = (row) => {
+  const requestId = String(row?.request_id || "")
+  if (requestId) {
+    return requestId
+  }
+  if (row?.id === undefined || row?.id === null || String(row.id) === "") {
+    return ""
+  }
+  return `cb-${row.id}`
+}
+
 const matchReport = (reports, row) => {
   const data = reports?.data || reports
   const list = Array.isArray(data) ? data : []
   const sessionId = String(row?.call_session_id || "")
-  const requestId = String(row?.request_id || "")
+  const externalId = reportExternalId(row)
   return (
     list.find((item) =>
       sessionId
         ? String(item.call_session_id || item.id || "") === sessionId
-        : requestId !== "" && String(item.call_api_external_id || "") === requestId,
+        : externalId !== "" && String(item.call_api_external_id || "") === externalId,
     ) || null
   )
 }
@@ -325,12 +331,9 @@ const verifyCall = (row, report, now, nextWindow) => {
   if (attempts >= MAX_ATTEMPTS) {
     return { ...row, status: "failed", last_error: "max_attempts" }
   }
-  // Legacy reasons dial the client first, so an unanswered employee leg
-  // does not tell who missed the call: only finish_reason does.
-  const managerMissed =
-    row.reason === "client_chat_request"
-      ? !reportManagerAnswered(report)
-      : MANAGER_MISS_FINISH_REASONS.has(report?.finish_reason)
+  // Scenario calls ring the manager first, so an unanswered employee leg
+  // means the group missed the call.
+  const managerMissed = !reportManagerAnswered(report)
   const delay = managerMissed ? MANAGER_RETRY_MS : CLIENT_RETRY_MS
   const retryAt = new Date(now.getTime() + delay)
   const notBefore =
