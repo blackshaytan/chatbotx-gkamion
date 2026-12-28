@@ -5,6 +5,8 @@ import {
   TASK_LIST_ORDER_BY,
 } from "../src/repositories/task/list-where"
 
+const CONTACT_PHONE_IN_WHERE = /"contact":\{[^}]*"phoneNumber"/
+
 describe("buildTaskListWhere", () => {
   test("always scopes to the workspace", () => {
     expect(buildTaskListWhere({ workspaceId: "ws-1" })).toEqual({
@@ -178,8 +180,6 @@ describe("buildTaskListWhere", () => {
         contact: { workspaceId: "ws-1", fullName: { ilike: "%70000000001%" } },
       },
     })
-    expect(JSON.stringify(where.OR)).not.toMatch(
-      /"contact":\{[^}]*"phoneNumber"/,
-    )
+    expect(JSON.stringify(where.OR)).not.toMatch(CONTACT_PHONE_IN_WHERE)
   })
 })
