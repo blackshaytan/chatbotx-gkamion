@@ -85,6 +85,9 @@ const taskService = {
 const resolveTenantSettings = vi.fn(async () => ({
   appUrl: "https://app.test",
 }))
+vi.mock("@chatbotx.io/business/task/callback", () => ({
+  callbackTaskService: { create: vi.fn(), relinkContacts: vi.fn() },
+}))
 vi.mock("@chatbotx.io/business", () => ({
   taskService,
   resolveTenantSettings,
@@ -144,6 +147,8 @@ describe("registered operations", () => {
     ["GET", "/v1/tasks/count"],
     ["GET", "/v1/tasks/queue"],
     ["POST", "/v1/tasks"],
+    ["POST", "/v1/tasks/callback"],
+    ["POST", "/v1/tasks/callback/relink"],
     ["GET", "/v1/tasks/{id}"],
     ["PATCH", "/v1/tasks/{id}"],
     ["POST", "/v1/tasks/{id}/complete"],

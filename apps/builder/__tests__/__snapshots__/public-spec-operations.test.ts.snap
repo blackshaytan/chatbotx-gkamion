@@ -2933,6 +2933,11 @@ exports[`public API spec — operation naming guard > operation list (operationI
     "path": "/v1/tasks",
   },
   {
+    "method": "POST",
+    "operationId": "tasks.createCallback",
+    "path": "/v1/tasks/callback",
+  },
+  {
     "method": "DELETE",
     "operationId": "tasks.delete",
     "path": "/v1/tasks/{id}",
@@ -2956,6 +2961,11 @@ exports[`public API spec — operation naming guard > operation list (operationI
     "method": "GET",
     "operationId": "tasks.queue",
     "path": "/v1/tasks/queue",
+  },
+  {
+    "method": "POST",
+    "operationId": "tasks.relinkCallbackContacts",
+    "path": "/v1/tasks/callback/relink",
   },
   {
     "method": "DELETE",

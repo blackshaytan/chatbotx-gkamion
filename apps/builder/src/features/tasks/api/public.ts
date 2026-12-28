@@ -1,5 +1,6 @@
 import "@/features/notifications/lib/notification-realtime"
 import { taskService } from "@chatbotx.io/business"
+import { callbackTaskService } from "@chatbotx.io/business/task/callback"
 import { mcpSpec } from "@/lib/orpc/mcp-annotations"
 import {
   possibleErrorsOnDeletingResource,
@@ -13,7 +14,11 @@ import {
   withCommentAttachmentUrls,
   withSingleCommentAttachmentUrls,
 } from "../lib/attachment-url"
-import { publicTaskCaller } from "../lib/control-principal"
+import {
+  publicTaskCaller,
+  requireContactsTokenScope,
+  requirePublicTaskWorkspaceToken,
+} from "../lib/control-principal"
 import {
   publishTaskChanged,
   publishTaskCommentsAndTaskChanged,
@@ -24,6 +29,7 @@ import {
   correctTaskResultRequest,
   countTasksPublicRequest,
   countTasksResponse,
+  createCallbackTaskPublicRequest,
   createTaskCommentPublicRequest,
   createTaskPublicRequest,
   listTaskCommentsPublicRequest,
@@ -32,6 +38,8 @@ import {
   listTasksPublicResponse,
   queueTasksPublicRequest,
   queueTasksPublicResponse,
+  relinkCallbackContactsPublicRequest,
+  relinkCallbackContactsPublicResponse,
   takeTaskPublicRequest,
   taskCommentIdPathParam,
   taskCommentPublicResource,
@@ -312,6 +320,64 @@ export const tasksPublicRouter = {
       })
       publishTaskChanged(context.workspace.id, task.id)
       return await withTaskUrl(task)
+    }),
+
+  createCallback: workspaceTokenAuthAPI
+    .route({
+      method: "POST",
+      path: "/v1/tasks/callback",
+      summary: "Create callback task",
+      description:
+        "Creates the high-priority task to call a client back, linking the contact found by phone or creating a phone-only one. Needs both the `tasks` and `contacts` scopes. `assigneeUserId` from `workspaceMembers.list`; optional `contactId` from `contacts.list` and `conversationId` from `conversations.list`. Repeating an `externalRequestId` returns the same task without a new notification, refreshing reason and attempts while it is open. Unlike `tasks.create`, title and description are written for you.",
+      successStatus: 201,
+      spec: defaultTool,
+      tags,
+    })
+    .input(createCallbackTaskPublicRequest)
+    .output(taskPublicResource)
+    .errors(possibleErrorsOnMutatingResource)
+    .handler(async ({ context, input }) => {
+      requireContactsTokenScope(context.apiToken)
+      const caller = await publicTaskCaller(context, true)
+      const { created, task } = await callbackTaskService.create({
+        workspaceId: context.workspace.id,
+        actor: caller.actor,
+        ...(caller.accessScope ? { accessScope: caller.accessScope } : {}),
+        externalRequestId: input.externalRequestId,
+        phone: input.phone,
+        assigneeUserId: input.assigneeUserId,
+        reason: input.reason,
+        requestType: input.requestType,
+        requestedAt: input.requestedAt,
+        attempts: input.attempts,
+        contactId: input.contactId,
+        conversationId: input.conversationId,
+      })
+      if (created) {
+        publishTaskChanged(context.workspace.id, task.id)
+      }
+      return await withTaskUrl(task)
+    }),
+
+  relinkCallbackContacts: workspaceTokenAuthAPI
+    .route({
+      method: "POST",
+      path: "/v1/tasks/callback/relink",
+      summary: "Relink callback contacts",
+      description:
+        "Repairs open callback tasks that lack callback data or a contact, reading the phone from the task description. Use `dryRun: true` first: it writes nothing. Returns counters and one outcome per task; read a task with `tasks.get`. Closed tasks are not touched. Member-bound tokens are refused. New callback requests use `tasks.createCallback`.",
+      spec: mcpSpec({ visibility: "hidden" }),
+      tags,
+    })
+    .input(relinkCallbackContactsPublicRequest)
+    .output(relinkCallbackContactsPublicResponse)
+    .errors(possibleErrorsOnMutatingResource)
+    .handler(async ({ context, input }) => {
+      await requirePublicTaskWorkspaceToken(context, true)
+      return await callbackTaskService.relinkContacts({
+        workspaceId: context.workspace.id,
+        dryRun: input.dryRun,
+      })
     }),
 
   update: workspaceTokenAuthAPI

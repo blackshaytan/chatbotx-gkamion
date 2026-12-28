@@ -174,6 +174,97 @@ export const createTaskPublicRequest = z.object({
     ),
 })
 
+const CALLBACK_LIMITS = {
+  maxExternalRequestIdLength: 255,
+  maxPhoneLength: 100,
+  maxReasonLength: 500,
+  /** Largest value of the integer column. */
+  maxAttempts: 2_147_483_647,
+} as const
+
+export const createCallbackTaskPublicRequest = z.object({
+  externalRequestId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(CALLBACK_LIMITS.maxExternalRequestIdLength)
+    .describe(
+      "Your unique key of the callback request. One task exists per key; a repeat returns it.",
+    ),
+  phone: z
+    .string()
+    .trim()
+    .min(1)
+    .max(CALLBACK_LIMITS.maxPhoneLength)
+    .describe(
+      "Phone to call back, as received. A number that cannot be read still creates the task, without a contact.",
+    ),
+  assigneeUserId: userId("Responsible member."),
+  reason: z
+    .string()
+    .trim()
+    .min(1)
+    .max(CALLBACK_LIMITS.maxReasonLength)
+    .describe("Why the callback was not completed, as reported by the queue."),
+  requestType: z
+    .enum(["operators_no_answer", "after_hours", "client_chat_request"])
+    .describe("How the client asked for the callback."),
+  requestedAt: z.coerce
+    .date()
+    .describe("When the callback was requested, ISO 8601."),
+  attempts: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(CALLBACK_LIMITS.maxAttempts)
+    .describe("Call attempts made so far."),
+  contactId: zodBigintAsString()
+    .optional()
+    .describe(
+      "Known contact of the client. Get it from `contacts.list`. An id that no longer exists is ignored and the phone is searched.",
+    ),
+  conversationId: zodBigintAsString()
+    .optional()
+    .describe(
+      "Conversation of the client. Get it from `conversations.list`. It must belong to `contactId` when both are given.",
+    ),
+})
+
+export const relinkCallbackContactsPublicRequest = z.object({
+  dryRun: z
+    .boolean()
+    .describe(
+      "True only reports what would happen and writes nothing. Run it first.",
+    ),
+})
+
+const callbackRelinkOutcomes = z.enum([
+  "provided",
+  "matched",
+  "created",
+  "ambiguous",
+  "unreadable",
+  "missing_phone",
+  "skipped",
+  "failed",
+])
+
+export const relinkCallbackContactsPublicResponse = z.object({
+  dryRun: z.boolean(),
+  total: z.number().int().nonnegative(),
+  counters: z
+    .record(callbackRelinkOutcomes, z.number().int().nonnegative())
+    .describe("Number of tasks per outcome."),
+  items: z.array(
+    z.object({
+      taskId: z.string(),
+      outcome: callbackRelinkOutcomes.describe(
+        "`provided`, `matched` or `created`: a contact is linked. `ambiguous`, `unreadable` or `missing_phone`: no contact. `skipped`: the task changed meanwhile. `failed`: run again.",
+      ),
+    }),
+  ),
+})
+
 const resultText = z.string().trim().min(1).max(TASK_LIMITS.maxCommentLength)
 
 export const completeTaskPublicRequest = taskIdPathParam.extend({
