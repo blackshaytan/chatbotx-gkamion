@@ -46,6 +46,18 @@ const taskTargetResource = z.object({
     .describe("Contact name for a visible contact link; otherwise null."),
 })
 
+const taskCallbackResource = z.object({
+  phoneNumber: z
+    .string()
+    .nullable()
+    .describe("Request phone in E.164; null when it cannot be normalized."),
+  phoneRaw: z.string().describe("Request phone as received."),
+  reason: z.string(),
+  requestType: z.string(),
+  requestedAt: z.date(),
+  attempts: z.number().int().nonnegative(),
+})
+
 export const taskPublicResource = z.object({
   id: z.string(),
   title: z.string(),
@@ -71,6 +83,11 @@ export const taskPublicResource = z.object({
     .describe("API token or flow name when no person created the task."),
   watcherUserIds: z.array(z.string()),
   targets: z.array(taskTargetResource),
+  callback: taskCallbackResource
+    .nullable()
+    .describe(
+      "Callback request of this task; null for ordinary tasks. Its phone is the one from the request, not `Contact.phoneNumber`, and is visible to everyone who can see the task.",
+    ),
   completedAt: z.date().nullable(),
   createdAt: z.date(),
   updatedAt: z.date(),
@@ -211,7 +228,7 @@ export const taskFilterFields = {
     .max(TASK_LIMITS.maxTitleLength)
     .optional()
     .describe(
-      "Search task titles and visible contact names by literal substring.",
+      "Search task titles, visible contact names and callback request phones by literal substring.",
     ),
   status: z
     .enum([...taskStatusValues, "open"])

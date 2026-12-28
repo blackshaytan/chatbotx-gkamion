@@ -31,17 +31,27 @@ type TaskWhere = Record<string, unknown>
 
 const buildSearchWhere = (filter: TaskListFilter, query: string): TaskWhere => {
   const pattern = { ilike: likeContains(query) }
-  const byTitle = { title: pattern }
-  if (filter.hideTargets) {
-    return byTitle
-  }
   const { workspaceId, restrictToAssignedUserId: assignedUserId } = filter
-  const contact = {
-    workspaceId,
-    fullName: pattern,
-    ...(assignedUserId && { conversation: { workspaceId, assignedUserId } }),
+  // The request phone is visible to everyone who sees the task, so it is
+  // searchable even when contacts are hidden. Contact.phoneNumber never is.
+  const matches: TaskWhere[] = [
+    { title: pattern },
+    {
+      callback: {
+        workspaceId,
+        OR: [{ phoneNumber: pattern }, { phoneRaw: pattern }],
+      },
+    },
+  ]
+  if (!filter.hideTargets) {
+    const contact = {
+      workspaceId,
+      fullName: pattern,
+      ...(assignedUserId && { conversation: { workspaceId, assignedUserId } }),
+    }
+    matches.push({ targets: { contact } })
   }
-  return { OR: [byTitle, { targets: { contact } }] }
+  return { OR: matches }
 }
 
 // Postgres sorts NULLs last on ASC, so tasks without a due date come last;

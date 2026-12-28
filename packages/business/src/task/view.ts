@@ -41,6 +41,8 @@ export type TaskView = Omit<
   risk: boolean
   needsClarification: boolean
   executorOverdue: boolean
+  /** The callback request; its phone is not `Contact.phoneNumber`. */
+  callback: TaskWithRelations["callback"]
 }
 
 /** Ids a member restricted to assigned contacts may see; `null` = unrestricted. */
@@ -142,6 +144,7 @@ export const toTaskView = (
   const {
     watchers,
     targets,
+    callback,
     remindedAt: _remindedAt,
     overdueNotifiedAt: _overdueNotifiedAt,
     executionOverdueMs: _executionOverdueMs,
@@ -167,6 +170,8 @@ export const toTaskView = (
     channel: null,
     watcherUserIds: watchers.map((watcher) => watcher.userId),
     targets: toTargetViews(targets, visibility),
+    // Deliberately independent of target visibility.
+    callback: callback ?? null,
     request: current,
     reviewerUserId: current?.reviewerUserId ?? null,
     respondBy: current?.respondBy ?? null,

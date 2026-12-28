@@ -79,6 +79,7 @@ const storedTask = (overrides: Record<string, unknown> = {}) => ({
   updatedAt: new Date(),
   watchers: [{ userId: "u-1" }],
   targets: [],
+  callback: null,
   ...overrides,
 })
 

@@ -95,6 +95,7 @@ const storedTask = () => ({
   updatedAt: new Date(),
   watchers: [{ userId: "u-2" }, { userId: "w-1" }],
   targets: [],
+  callback: null,
 })
 
 beforeEach(() => {

@@ -27,6 +27,7 @@ const task = {
   createdAt: new Date("2026-10-23T00:00:00Z"),
   updatedAt: new Date("2026-10-23T00:00:00Z"),
   watchers: [{ userId: "u-1" }],
+  callback: null,
   targets: [
     {
       id: "1",
@@ -146,5 +147,28 @@ describe("toTaskView", () => {
       hidden: true,
       label: null,
     })
+  })
+
+  test("a hidden contact keeps the callback phone and loses its name", () => {
+    const callback = {
+      phoneNumber: "+70000000001",
+      phoneRaw: "+70000000001",
+      reason: "no_answer",
+      requestType: "after_hours",
+      requestedAt: new Date("2026-10-23T00:00:00Z"),
+      attempts: 3,
+    }
+    const view = toTaskView(
+      { ...task, callback },
+      { contactIds: new Set(), conversationIds: new Set() },
+    )
+
+    expect(view.targets[0]).toEqual({
+      type: "contact",
+      id: null,
+      hidden: true,
+      label: null,
+    })
+    expect(view.callback).toEqual(callback)
   })
 })

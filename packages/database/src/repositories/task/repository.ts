@@ -32,6 +32,7 @@ import {
   TASK_LIST_ORDER_BY,
   type TaskListFilter,
 } from "./list-where"
+import { type TaskCallbackSummary, taskWithRelations } from "./with-relations"
 
 export type TaskInsert = typeof taskModel.$inferInsert
 export type TaskTargetInsert = typeof taskTargetModel.$inferInsert
@@ -45,6 +46,7 @@ export type TaskTargetWithContact = TaskTargetModel & {
 export type TaskWithRelations = TaskModel & {
   watchers: { userId: string }[]
   targets: TaskTargetWithContact[]
+  callback: TaskCallbackSummary | null
 }
 export type TaskAssignmentRow = Pick<TaskModel, keyof typeof assignmentColumns>
 
@@ -65,14 +67,6 @@ const taskDueNotificationColumns = {
   assigneeUserId: taskModel.assigneeUserId,
   assigneeTeamId: taskModel.assigneeTeamId,
   createdByUserId: taskModel.createdByUserId,
-} as const
-
-const withRelations = {
-  watchers: { columns: { userId: true }, orderBy: { id: "asc" } },
-  targets: {
-    orderBy: { id: "asc" },
-    with: { contact: { columns: { fullName: true } } },
-  },
 } as const
 
 const assignmentColumns = {
@@ -359,7 +353,7 @@ class TaskRepository {
     }
     return await tx.query.taskModel.findFirst({
       where: { workspaceId, id },
-      with: withRelations,
+      with: taskWithRelations,
     })
   }
 
@@ -387,7 +381,7 @@ class TaskRepository {
           : TASK_LIST_ORDER_BY,
         limit,
         offset,
-        with: withRelations,
+        with: taskWithRelations,
       }),
       countWithRelationsFilter({
         client: tx,
