@@ -5,12 +5,19 @@ import {
   desc,
   eq,
   inArray,
+  isNotNull,
+  isNull,
+  notExists,
+  or,
   sql,
 } from "../../client"
+import { OPEN_TASK_STATUSES } from "../../partials/task"
 import {
   contactModel,
   conversationModel,
   taskCallbackModel,
+  taskModel,
+  taskTargetModel,
 } from "../../schema"
 import type { TaskCallbackModel } from "../../types"
 
@@ -46,6 +53,60 @@ export const taskCallbackRepository = {
       )
       .limit(1)
     return row
+  },
+
+  async findByTaskId(props: {
+    workspaceId: string
+    taskId: string
+    tx?: DatabaseClient
+  }): Promise<TaskCallbackModel | undefined> {
+    const { workspaceId, taskId, tx = db } = props
+    const [row] = await tx
+      .select()
+      .from(taskCallbackModel)
+      .where(
+        and(
+          eq(taskCallbackModel.workspaceId, workspaceId),
+          eq(taskCallbackModel.taskId, taskId),
+        ),
+      )
+      .limit(1)
+    return row
+  },
+
+  /**
+   * Open tasks with this exact title that lack the callback row or a contact
+   * target, oldest first.
+   */
+  async listOpenUnlinkedTaskIds(props: {
+    workspaceId: string
+    title: string
+    tx?: DatabaseClient
+  }): Promise<string[]> {
+    const { workspaceId, title, tx = db } = props
+    const contactTarget = tx
+      .select({ id: taskTargetModel.id })
+      .from(taskTargetModel)
+      .where(
+        and(
+          eq(taskTargetModel.taskId, taskModel.id),
+          isNotNull(taskTargetModel.contactId),
+        ),
+      )
+    const rows = await tx
+      .select({ id: taskModel.id })
+      .from(taskModel)
+      .leftJoin(taskCallbackModel, eq(taskCallbackModel.taskId, taskModel.id))
+      .where(
+        and(
+          eq(taskModel.workspaceId, workspaceId),
+          eq(taskModel.title, title),
+          inArray(taskModel.status, [...OPEN_TASK_STATUSES]),
+          or(isNull(taskCallbackModel.id), notExists(contactTarget)),
+        ),
+      )
+      .orderBy(taskModel.id)
+    return rows.map((row) => row.id)
   },
 
   async updateByTaskId(props: {
