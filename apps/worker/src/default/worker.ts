@@ -16,6 +16,7 @@ import { loopableExportContacts } from "./handlers/export-contacts"
 import { exportCoupons } from "./handlers/export-coupons"
 import { exportLeaderboardParticipants } from "./handlers/export-leaderboard-participants"
 import { installTemplate } from "./handlers/install-template"
+import { linkCallbackContactToGkamion } from "./handlers/link-callback-contact-to-gkamion"
 import { checkMetaCatalogSync } from "./handlers/meta-catalog/check"
 import { importMetaCatalogProducts } from "./handlers/meta-catalog/import-products"
 import { submitMetaCatalogSync } from "./handlers/meta-catalog/submit"
@@ -197,6 +198,13 @@ async function startDefaultWorker() {
           const { type, data } = job.data
           await runGuardedDefaultJob(data, { source: `default:${type}` }, () =>
             deleteWelcomeMessageFlows(data),
+          )
+          return
+        }
+        case DefaultJobAction.linkCallbackContactToGkamion: {
+          const { type, data } = job.data
+          await runGuardedDefaultJob(data, { source: `default:${type}` }, () =>
+            linkCallbackContactToGkamion(data),
           )
           return
         }

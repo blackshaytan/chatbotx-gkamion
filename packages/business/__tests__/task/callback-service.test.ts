@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   createContactWithoutMac: vi.fn(),
   insertedContact: vi.fn(),
   emitContactCreated: vi.fn(),
+  enqueueLink: vi.fn(),
+  warn: vi.fn(),
   lockKeys: [] as string[],
   lockTails: new Map<string, Promise<unknown>>(),
 }))
@@ -56,6 +58,10 @@ vi.mock("@chatbotx.io/redis", () => ({
     },
   },
 }))
+vi.mock("@chatbotx.io/worker-config", () => ({
+  enqueueLinkCallbackContactToGkamion: mocks.enqueueLink,
+}))
+vi.mock("../../src/logger", () => ({ logger: { warn: mocks.warn } }))
 vi.mock("../../src/audit/dispatcher", () => ({ dispatchAuditRecord: vi.fn() }))
 vi.mock("../../src/quota-enforcement/service", () => ({
   quotaEnforcementService: {
@@ -285,6 +291,37 @@ describe("callbackTaskService.create task", () => {
       })
     }
     expect(mocks.service.create).not.toHaveBeenCalled()
+  })
+})
+
+describe("callbackTaskService.create gkamion link", () => {
+  test("queues the link for a uniquely chosen contact", async () => {
+    mocks.callback.listContactIdsByPhones.mockResolvedValue(["c-1"])
+
+    await callbackTaskService.create(request())
+
+    expect(mocks.enqueueLink).toHaveBeenCalledWith({
+      workspaceId: "ws-1",
+      contactId: "c-1",
+    })
+  })
+
+  test("queues nothing for an ambiguous phone", async () => {
+    mocks.callback.listContactIdsByPhones.mockResolvedValue(["c-1", "c-2"])
+
+    await callbackTaskService.create(request())
+
+    expect(mocks.enqueueLink).not.toHaveBeenCalled()
+  })
+
+  test("keeps the task when the queue is down", async () => {
+    mocks.enqueueLink.mockRejectedValue(new Error("redis down"))
+
+    await expect(callbackTaskService.create(request())).resolves.toMatchObject({
+      created: true,
+      task: { id: "t-1" },
+    })
+    expect(JSON.stringify(mocks.warn.mock.calls)).not.toContain("70000000001")
   })
 })
 

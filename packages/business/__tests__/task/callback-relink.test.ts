@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   insertedContact: vi.fn(),
   emitContactCreated: vi.fn(),
   audit: vi.fn(),
+  enqueueLink: vi.fn(),
   lockKeys: [] as string[],
 }))
 
@@ -51,11 +52,16 @@ vi.mock("@chatbotx.io/redis", () => ({
     },
   },
 }))
+vi.mock("@chatbotx.io/worker-config", () => ({
+  enqueueLinkCallbackContactToGkamion: mocks.enqueueLink,
+}))
 vi.mock("../../src/audit/dispatcher", () => ({
   dispatchAuditRecord: vi.fn(),
   dispatchAuditRecordSafely: mocks.audit,
 }))
-vi.mock("../../src/logger", () => ({ logger: { error: vi.fn() } }))
+vi.mock("../../src/logger", () => ({
+  logger: { error: vi.fn(), warn: vi.fn() },
+}))
 vi.mock("../../src/quota-enforcement/service", () => ({
   quotaEnforcementService: {
     createContactWithoutMac: mocks.createContactWithoutMac,
@@ -96,6 +102,7 @@ const expectNoWrites = () => {
   expect(mocks.callback.insert).not.toHaveBeenCalled()
   expect(mocks.task.insertTargets).not.toHaveBeenCalled()
   expect(mocks.audit).not.toHaveBeenCalled()
+  expect(mocks.enqueueLink).not.toHaveBeenCalled()
 }
 
 beforeEach(() => {
@@ -167,6 +174,10 @@ describe("callbackTaskService.relinkContacts write", () => {
         { taskId: "t-1", conversationId: "conv-1" },
       ],
       tx: "tx",
+    })
+    expect(mocks.enqueueLink).toHaveBeenCalledWith({
+      workspaceId: "ws-1",
+      contactId: "c-1",
     })
   })
 

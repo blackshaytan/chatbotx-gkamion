@@ -35,6 +35,22 @@ export const matchesGkamionCustomerId = (
   )
 }
 
+const PLACEHOLDER_NAMES = new Set(["клиент", "покупатель"])
+
+/** A name part worth storing: not empty, masked or a stand-in label. */
+export const usableGkamionName = (
+  value: string | null | undefined,
+): string | null => {
+  const trimmed = value?.trim() ?? ""
+  if (!trimmed || trimmed.includes("#")) {
+    return null
+  }
+  if (PLACEHOLDER_NAMES.has(trimmed.toLocaleLowerCase("ru"))) {
+    return null
+  }
+  return trimmed
+}
+
 /** Full source phones only: masks, extensions and placeholders are not contacts. */
 export const usableGkamionPhone = (value: unknown): string | null => {
   if (typeof value !== "string" || !PHONE_RE.test(value.trim())) {

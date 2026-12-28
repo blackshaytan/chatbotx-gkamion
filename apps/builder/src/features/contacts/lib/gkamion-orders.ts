@@ -217,21 +217,9 @@ export const fallbackStatusLabels = (): Map<number, string> =>
     ]),
   )
 
-const PLACEHOLDER_NAMES = new Set(["клиент", "покупатель"])
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-export const usablePersonName = (
-  value: string | null | undefined,
-): string | null => {
-  const trimmed = value?.trim() ?? ""
-  if (!trimmed || trimmed.includes("#")) {
-    return null
-  }
-  if (PLACEHOLDER_NAMES.has(trimmed.toLocaleLowerCase("ru"))) {
-    return null
-  }
-  return trimmed
-}
+export { usableGkamionName as usablePersonName } from "@chatbotx.io/business/gkamion/identity"
 
 export const usableEmail = (
   value: string | null | undefined,

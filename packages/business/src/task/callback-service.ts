@@ -20,6 +20,7 @@ import type { WorkspaceModel } from "@chatbotx.io/database/types"
 import { emitContactCreated } from "@chatbotx.io/events"
 import { distributedLock } from "@chatbotx.io/redis"
 import { createId } from "@chatbotx.io/utils"
+import { enqueueLinkCallbackContactToGkamion } from "@chatbotx.io/worker-config"
 import { dispatchAuditRecordSafely } from "../audit/dispatcher"
 import { BaseService } from "../base.service"
 import { phoneCandidates } from "../contact/merge-same-client-rules"
@@ -242,6 +243,9 @@ class CallbackTaskService extends BaseService {
             attempts: input.attempts,
           },
         })
+        if (contact.contactId) {
+          await this.queueGkamionLink(workspaceId, contact.contactId)
+        }
         return { created: true, task, contact }
       } catch (error) {
         // The losing transaction rolled back whole, before any notification.
@@ -377,19 +381,24 @@ class CallbackTaskService extends BaseService {
       }
       const targets: TaskTargetInsert[] = []
       // A contact linked in the meantime is never replaced or joined.
-      if (
+      const linkedContactId =
         contact.contactId &&
         (!current.contactId || current.contactId === contact.contactId)
-      ) {
+          ? contact.contactId
+          : null
+      if (linkedContactId) {
         if (!current.contactId) {
-          targets.push({ taskId, contactId: contact.contactId })
+          targets.push({ taskId, contactId: linkedContactId })
         }
         if (contact.conversationId && !current.conversationId) {
           targets.push({ taskId, conversationId: contact.conversationId })
         }
       }
       await taskRepository.insertTargets({ rows: targets, tx })
-      return { changed: !current.hasCallback || targets.length > 0 }
+      return {
+        changed: !current.hasCallback || targets.length > 0,
+        linkedContactId,
+      }
     })
 
     if (!written) {
@@ -401,7 +410,25 @@ class CallbackTaskService extends BaseService {
         "callback task relink: audit failed",
       )
     }
+    if (written.linkedContactId) {
+      await this.queueGkamionLink(workspaceId, written.linkedContactId)
+    }
     return contact.outcome
+  }
+
+  /** Best effort: the task is saved, so a queue outage must not fail it. */
+  private async queueGkamionLink(
+    workspaceId: string,
+    contactId: string,
+  ): Promise<void> {
+    try {
+      await enqueueLinkCallbackContactToGkamion({ workspaceId, contactId })
+    } catch (err) {
+      logger.warn(
+        { err, workspaceId, contactId },
+        "callback contact gKamion link was not queued",
+      )
+    }
   }
 
   /** `null` when the task no longer needs, or must not get, a relink. */

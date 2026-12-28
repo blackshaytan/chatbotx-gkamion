@@ -6,10 +6,15 @@ export {
   rememberGkamionOrderHistoryLink,
   resolveGkamionCabinetLinkForContact,
 } from "./cabinet"
+export {
+  type GkamionContactLinkOutcome,
+  linkGkamionCustomerByPhone,
+} from "./contact-link"
 export { pickBestCustomer } from "./customer-pick"
 export {
   isVerifiedGkamionMethod,
   matchesGkamionCustomerId,
+  usableGkamionName,
   usableGkamionPhone,
   validGkamionCustomerId,
 } from "./identity"
