@@ -13,8 +13,19 @@ import {
   workspaceModel,
 } from "@chatbotx.io/database/schema"
 import { createId } from "@chatbotx.io/utils"
-import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from "vitest"
-import { callbackTaskService } from "../../src/task/callback-service"
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+} from "vitest"
+import {
+  type CreateCallbackTaskResult,
+  callbackTaskService,
+} from "../../src/task/callback-service"
 import { taskService } from "../../src/task/service"
 
 const ALLOWED_TEST_HOSTNAMES = new Set([
@@ -51,27 +62,31 @@ const { lockTails } = vi.hoisted(() => ({
   lockTails: new Map<string, Promise<unknown>>(),
 }))
 
-vi.mock("@chatbotx.io/redis", () => ({
-  distributedLock: {
-    runExclusive: async ({
-      key,
-      fn,
-    }: {
-      key: string
-      fn: () => Promise<unknown>
-    }) => {
-      const previous = lockTails.get(key) ?? Promise.resolve()
-      const current = previous.catch(() => undefined).then(fn)
-      lockTails.set(key, current)
-      return await current
+vi.mock("@chatbotx.io/redis", async (importOriginal) => {
+  // The uniqueness job has no Redis. Skip env validation before the real module loads.
+  process.env.SKIP_ENV_CHECK = "true"
+  const actual = await importOriginal<typeof import("@chatbotx.io/redis")>()
+  return {
+    ...actual,
+    distributedLock: {
+      runExclusive: async ({
+        key,
+        fn,
+      }: {
+        key: string
+        fn: () => Promise<unknown>
+      }) => {
+        const previous = lockTails.get(key) ?? Promise.resolve()
+        const current = previous.catch(() => undefined).then(fn)
+        lockTails.set(key, current)
+        return await current
+      },
     },
-  },
-  invalidateCacheByTags: vi.fn().mockResolvedValue(undefined),
-  // The uniqueness job has PostgreSQL only. Cache reads go straight to the DB.
-  withCache: vi.fn(
-    async (_key: string, fn: () => Promise<unknown>) => await fn(),
-  ),
-}))
+    invalidateCacheByTags: vi.fn().mockResolvedValue(undefined),
+    // Cache reads go straight to PostgreSQL.
+    withCache: async (_key: string, fn: () => Promise<unknown>) => await fn(),
+  }
+})
 
 vi.mock("../../src/quota-enforcement/service", () => ({
   quotaEnforcementService: {
@@ -223,21 +238,15 @@ describe.skipIf(!canRunTaskTransitionDbTests())(
       await db
         .delete(taskCallbackModel)
         .where(eq(taskCallbackModel.workspaceId, workspaceId))
-      await db
-        .delete(taskModel)
-        .where(eq(taskModel.workspaceId, workspaceId))
+      await db.delete(taskModel).where(eq(taskModel.workspaceId, workspaceId))
       await db
         .delete(contactModel)
         .where(eq(contactModel.workspaceId, workspaceId))
       await db
         .delete(internalThreadModel)
         .where(eq(internalThreadModel.workspaceId, workspaceId))
-      await db
-        .delete(workspaceModel)
-        .where(eq(workspaceModel.id, workspaceId))
-      await db
-        .delete(userModel)
-        .where(inArray(userModel.id, userIds))
+      await db.delete(workspaceModel).where(eq(workspaceModel.id, workspaceId))
+      await db.delete(userModel).where(inArray(userModel.id, userIds))
     })
 
     beforeEach(() => {
@@ -369,7 +378,7 @@ describe.skipIf(!canRunTaskTransitionDbTests())(
       })
 
       const phoneForms = ["70000000001", "+70000000001", "8 000 000-00-01"]
-      const results = []
+      const results: CreateCallbackTaskResult[] = []
 
       for (const form of phoneForms) {
         const result = await callbackTaskService.create({
