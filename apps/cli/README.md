@@ -1234,9 +1234,11 @@ chatbotx tasks claim add <id> <requestId> --revision <n>
 chatbotx tasks reply add <id> <requestId> --revision <n> --reply accepted
 chatbotx tasks supplement add <id> <requestId> --revision <n> --text "..."
 chatbotx tasks intervention add <id> --action explain --text "..."
-chatbotx tasks list --bucket today --q "stock"       # remainder of today; title or visible contact name
+chatbotx tasks list --bucket today --q "stock"       # remainder of today; title, visible contact name, or callback phone
 chatbotx tasks count                                 # same filters as list; returns { total }
 chatbotx tasks create --title "..." --assigneeUserId <userId>   # or --assigneeTeamId; [--conversationId --messageId]
+chatbotx tasks callback --externalRequestId <key> --phone <phone> --assigneeUserId <userId> --reason "..." --requestType after_hours --requestedAt "2027-01-05T09:00:00Z" --attempts 0   # needs tasks + contacts scopes; requestType: operators_no_answer | after_hours | client_chat_request; [--contactId --conversationId]
+chatbotx tasks callback-relink --dryRun true   # repairs open callback tasks; run with true first (writes nothing), then false
 chatbotx tasks get <id>
 chatbotx tasks update <id> --status in_progress
 chatbotx tasks update <id> --dueAt "2027-01-05T12:00:00Z" --reason "Waiting for supplier"
@@ -1253,7 +1255,7 @@ chatbotx tasks comment delete <id> <commentId>
 chatbotx tasks attachment add <id> --file <path>   # multipart; returns key/name for comments.create
 ```
 
-List/count responses include task `url` (web UI link) and contact `label` on visible contact targets. Personal request and control commands need a token bound to a member. `tasks get` returns `request.id` and `request.revision` for later claim, reply or supplement. A stale revision returns `409`.
+List/count responses include task `url` (web UI link) and contact `label` on visible contact targets. Personal request and control commands need a token bound to a member; `tasks callback-relink` is refused for member-bound tokens. `tasks callback` returns the task plus `url` and a `callback` object (request phone, reason, attempts); repeating an open request updates reason and attempts, a closed task is unchanged. `tasks get` returns `request.id` and `request.revision` for later claim, reply or supplement. A stale revision returns `409`.
 
 Comment text may mention members or teams as `@[Name](user:<userId>)` or `@[Team name](team:<teamId>)` (ids from `workspaceMembers.list` / `inboxTeams.list`). Mentioned members are added as watchers; team mentions are stored in the comment only (no team-wide notifications yet).
 
