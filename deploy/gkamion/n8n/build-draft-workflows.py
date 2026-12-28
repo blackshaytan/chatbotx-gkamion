@@ -16,6 +16,12 @@ CALLBACK_TABLE = {
     "value": "x06wOXN4fAjgekHO",
     "cachedResultName": "novofon_callbacks",
 }
+SCHEDULE_TABLE = {
+    "__rl": True,
+    "mode": "id",
+    "value": "PvzSchedKonkov01",
+    "cachedResultName": "pvz_schedule",
+}
 
 
 def inline(source: str) -> str:
@@ -76,7 +82,7 @@ def staff_task_request(node_id: str, name: str, position: list[int]) -> dict:
         "type": "n8n-nodes-base.httpRequest",
         "typeVersion": 4.4,
         "position": position,
-        "onError": "continueRegularOutput",
+        "onError": "continueErrorOutput",
     }
 
 
@@ -159,7 +165,9 @@ const pending = [...new Map($input.all().map((item) => item.json).filter((row) =
 const verifications = [];
 const other = [];
 const calls = [];
-const toTask = (row, taskReason) => ({{ json: {{ ...row, dispatch: 'task', taskReason, task: buildStaffTask({{ ...row, taskReason }}) }} }});
+const toTask = (row, taskReason) => ({{ json: {{ ...row, dispatch: 'task', taskReason, task: buildCallbackPayload({{ ...row, taskReason }}) }} }});
+// Only marks the row: the next run sees task_pending and creates the task.
+const toPending = (row, taskReason) => ({{ json: {{ ...row, dispatch: 'mark_pending', taskReason }} }});
 let openQueue = 0;
 for (const row of sortQueue(pending)) {{
   if (row.status === 'done' || row.status === 'failed') {{
@@ -169,11 +177,16 @@ for (const row of sortQueue(pending)) {{
     }}
     continue;
   }}
+  // A failed request stays here until ChatbotX accepts the task.
+  if (row.status === 'task_pending') {{
+    other.push(toTask(row, row.last_error || 'unknown'));
+    continue;
+  }}
   if (ACTIVE_STATUSES.has(String(row.status))) openQueue += 1;
   if (row.status === 'calling') {{
     const inspected = inspectCalling(row, now);
     if (inspected.action === 'task' && row.last_error !== 'calling_without_session') {{
-      other.push(toTask(inspected.row, 'calling_without_session'));
+      other.push(toPending(inspected.row, 'calling_without_session'));
     }}
     continue;
   }}
@@ -184,7 +197,7 @@ for (const row of sortQueue(pending)) {{
   if (row.status !== 'pending') continue;
   const created = parseTime(row.event_datetime);
   if (created && workingDaysBetween(index, created, now) > 2) {{
-    other.push(toTask(row, 'expired'));
+    other.push(toPending(row, 'expired'));
     continue;
   }}
   if (row.call_until && new Date(row.call_until) < now && row.last_error !== 'window_missed') {{
@@ -426,11 +439,7 @@ def dispatcher_workflow() -> dict:
             {
                 "parameters": {
                     "operation": "get",
-                    "dataTableId": {
-                        "__rl": True,
-                        "mode": "name",
-                        "value": "pvz_schedule",
-                    },
+                    "dataTableId": SCHEDULE_TABLE,
                     "limit": 200,
                 },
                 "id": "draft-read-schedule",
@@ -596,6 +605,54 @@ return {{ json: updated }};
                 "type": "n8n-nodes-base.dataTable",
                 "typeVersion": 1.1,
                 "position": [1320, 420],
+            },
+            if_true(
+                "draft-is-mark-pending",
+                "Mark Pending?",
+                "={{ $json.dispatch === 'mark_pending' }}",
+                [880, 780],
+            ),
+            {
+                "parameters": {
+                    "operation": "update",
+                    "dataTableId": CALLBACK_TABLE,
+                    "matchType": "allConditions",
+                    "filters": {
+                        "conditions": [
+                            {
+                                "keyName": "id",
+                                "keyValue": "={{ $json.id }}",
+                                "condition": "eq",
+                            }
+                        ]
+                    },
+                    "columns": {
+                        "mappingMode": "defineBelow",
+                        "value": {
+                            "status": "task_pending",
+                            "last_error": "={{ $json.taskReason }}",
+                        },
+                    },
+                },
+                "id": "draft-mark-pending",
+                "name": "Mark Task Pending",
+                "type": "n8n-nodes-base.dataTable",
+                "typeVersion": 1.1,
+                "position": [1100, 780],
+            },
+            {
+                "parameters": {
+                    "mode": "runOnceForAllItems",
+                    "jsCode": f"""
+{inline(QUEUE_JS)}
+return [{{ json: {{ alertText: buildTaskErrorAlert($input.all().length) }} }}];
+""",
+                },
+                "id": "draft-task-alert",
+                "name": "Build Task Alert",
+                "type": "n8n-nodes-base.code",
+                "typeVersion": 2,
+                "position": [1320, 560],
             },
             {
                 "parameters": {
@@ -819,24 +876,6 @@ return {{ json: {{ ...updated, alertText }} }};
                 "={{ Boolean($json.alertText) }}",
                 [2640, 420],
             ),
-            {
-                "parameters": {
-                    "mode": "runOnceForAllItems",
-                    # Fed only by the two save nodes, so `failed` here means newly failed.
-                    "jsCode": f"""
-{inline(QUEUE_JS)}
-return $input.all()
-  .filter((item) => item.json.status === 'failed')
-  .map((item) => ({{ json: {{ task: buildStaffTask(item.json) }} }}));
-""",
-                },
-                "id": "draft-build-failed-task",
-                "name": "Build Failed Task",
-                "type": "n8n-nodes-base.code",
-                "typeVersion": 2,
-                "position": [2860, 160],
-            },
-            staff_task_request("draft-create-failed-task", "Create Failed Task", [3080, 160]),
         ],
         "connections": {
             "Every 5 Minutes": {
@@ -876,11 +915,23 @@ return $input.all()
                 ]
             },
             "Create Staff Task": {
-                "main": [[{"node": "Save Task Outcome", "type": "main", "index": 0}]]
+                "main": [
+                    [{"node": "Save Task Outcome", "type": "main", "index": 0}],
+                    [{"node": "Build Task Alert", "type": "main", "index": 0}],
+                ]
+            },
+            "Build Task Alert": {
+                "main": [[{"node": "Alert Manager", "type": "main", "index": 0}]]
             },
             "Cleanup?": {
                 "main": [
                     [{"node": "Clear Briefing", "type": "main", "index": 0}],
+                    [{"node": "Mark Pending?", "type": "main", "index": 0}],
+                ]
+            },
+            "Mark Pending?": {
+                "main": [
+                    [{"node": "Mark Task Pending", "type": "main", "index": 0}],
                     [{"node": "Get Employees", "type": "main", "index": 0}],
                 ]
             },
@@ -925,15 +976,6 @@ return $input.all()
                     [{"node": "Alert Manager", "type": "main", "index": 0}],
                     [],
                 ]
-            },
-            "Save Verify": {
-                "main": [[{"node": "Build Failed Task", "type": "main", "index": 0}]]
-            },
-            "Save Call Result": {
-                "main": [[{"node": "Build Failed Task", "type": "main", "index": 0}]]
-            },
-            "Build Failed Task": {
-                "main": [[{"node": "Create Failed Task", "type": "main", "index": 0}]]
             },
         },
         "settings": {"executionOrder": "v1"},
