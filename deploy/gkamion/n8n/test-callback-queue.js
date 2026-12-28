@@ -513,7 +513,7 @@ assert.equal(unlinkedPayload.reason, "report_missing")
 assert.equal(unlinkedPayload.attempts, 0)
 assert.equal(
   unlinkedPayload.requestedAt,
-  new Date(1766500000 * 1000).toISOString(),
+  new Date(1_766_500_000 * 1000).toISOString(),
 )
 assert.equal(unlinkedPayload.contactId, undefined)
 assert.equal(unlinkedPayload.conversationId, undefined)

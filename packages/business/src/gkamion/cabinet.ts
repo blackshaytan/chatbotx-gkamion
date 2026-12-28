@@ -1,6 +1,6 @@
 import { getChildLogger } from "@chatbotx.io/logger"
-import { contactCustomFieldService } from "../contact-custom-field/service"
 import { type ContactAccessScope, contactService } from "../contact/service"
+import { contactCustomFieldService } from "../contact-custom-field/service"
 import { customFieldService } from "../custom-field/service"
 import {
   GKAMION_CUSTOMER_ID_FIELD,
