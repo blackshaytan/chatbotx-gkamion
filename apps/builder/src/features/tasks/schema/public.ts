@@ -88,6 +88,11 @@ export const taskPublicResource = z.object({
     .describe(
       "Callback request of this task; null for ordinary tasks. Its phone is the one from the request, not `Contact.phoneNumber`, and is visible to everyone who can see the task.",
     ),
+  callbackContactsAmbiguous: z
+    .boolean()
+    .describe(
+      "True when the callback phone is readable but no contact is linked to the task, because several contacts may share the number.",
+    ),
   completedAt: z.date().nullable(),
   createdAt: z.date(),
   updatedAt: z.date(),

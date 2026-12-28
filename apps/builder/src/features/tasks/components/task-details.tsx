@@ -48,6 +48,7 @@ import {
 } from "../lib/reminder-presets"
 import { parseTaskAssigneeValue, taskAssigneeValue } from "../lib/task-assignee"
 import { TaskActions } from "./task-actions"
+import { TaskClientBlock } from "./task-client-block"
 import { TaskDueLabel } from "./task-due-label"
 import { TaskFeed } from "./task-feed"
 import { TaskPriorityBadge } from "./task-priority-badge"
@@ -307,6 +308,11 @@ export const TaskDetails = ({
     <p className="whitespace-pre-wrap text-sm">{task.description}</p>
   ) : null
 
+  // The client block already shows the contact and conversation of a callback.
+  const listedTargets = task.callback
+    ? task.targets.filter((target) => target.type === "message")
+    : task.targets
+
   return (
     <div className="grid gap-6 md:grid-cols-[1fr_1fr]">
       <section className="space-y-5">
@@ -324,6 +330,9 @@ export const TaskDetails = ({
             </Button>
           )}
         </div>
+        {task.callback && (
+          <TaskClientBlock task={task} workspaceId={workspaceId} />
+        )}
         {isEditingText && task.canModify ? (
           <form className="space-y-3" onSubmit={handleTextSubmit}>
             <Input
@@ -541,7 +550,7 @@ export const TaskDetails = ({
 
         <Separator />
         <div className="space-y-2 text-sm">
-          {task.targets.map((target) => {
+          {listedTargets.map((target) => {
             if (target.hidden) {
               return (
                 <p key={`${target.type}-${target.id ?? "hidden"}`}>

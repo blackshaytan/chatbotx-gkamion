@@ -170,5 +170,32 @@ describe("toTaskView", () => {
       label: null,
     })
     expect(view.callback).toEqual(callback)
+    expect(view.callbackContactsAmbiguous).toBe(false)
+  })
+
+  test("only a readable callback phone without a contact is ambiguous", () => {
+    const callback = {
+      phoneNumber: "+70000000001",
+      phoneRaw: "+70000000001",
+      reason: "no_answer",
+      requestType: "after_hours",
+      requestedAt: new Date("2026-10-23T00:00:00Z"),
+      attempts: 3,
+    }
+    const targets = task.targets.filter((target) => !target.contactId)
+
+    expect(
+      toTaskView({ ...task, callback, targets }, null)
+        .callbackContactsAmbiguous,
+    ).toBe(true)
+    expect(
+      toTaskView(
+        { ...task, callback: { ...callback, phoneNumber: null }, targets },
+        null,
+      ).callbackContactsAmbiguous,
+    ).toBe(false)
+    expect(
+      toTaskView({ ...task, targets }, null).callbackContactsAmbiguous,
+    ).toBe(false)
   })
 })

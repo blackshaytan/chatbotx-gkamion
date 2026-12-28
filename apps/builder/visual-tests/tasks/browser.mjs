@@ -21,6 +21,7 @@ const { outputFiles } = await build({
   define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
   alias: {
     "@/lib/orpc/query": fixture,
+    "@/lib/orpc/orpc": fixture,
     "@/lib/auth/auth-client": fixture,
     "@/features/tenant": fixture,
     "@/features/users/provider/user-hook": fixture,

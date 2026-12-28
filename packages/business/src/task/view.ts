@@ -43,6 +43,8 @@ export type TaskView = Omit<
   executorOverdue: boolean
   /** The callback request; its phone is not `Contact.phoneNumber`. */
   callback: TaskWithRelations["callback"]
+  /** A readable callback phone that could not be tied to one contact. */
+  callbackContactsAmbiguous: boolean
 }
 
 /** Ids a member restricted to assigned contacts may see; `null` = unrestricted. */
@@ -172,6 +174,11 @@ export const toTaskView = (
     targets: toTargetViews(targets, visibility),
     // Deliberately independent of target visibility.
     callback: callback ?? null,
+    // Stored targets, not the caller's view: a hidden contact is still linked.
+    callbackContactsAmbiguous:
+      Boolean(callback) &&
+      callback?.phoneNumber !== null &&
+      !targets.some((target) => target.contactId),
     request: current,
     reviewerUserId: current?.reviewerUserId ?? null,
     respondBy: current?.respondBy ?? null,

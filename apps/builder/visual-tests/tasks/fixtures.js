@@ -7,6 +7,13 @@ export const authClient = { useSession: () => ({ data: { user } }) }
 export const useTenantSettings = () => ({
   storageUrl: "https://tasks.test/storage",
 })
+export const client = {
+  contactsAPIs: {
+    getGkamionCabinetLinkAuthenticatedAPI: () => {
+      throw new Error("Unexpected fixture cabinet request")
+    },
+  },
+}
 export const useWorkspaceId = () => "1"
 export const useWorkspaceMembers = () => ({ data: members })
 export const useInboxTeams = () => ({ data: [] })
@@ -41,7 +48,7 @@ const rows = [
   ["Архивная сверка поставок", null, "normal"],
   ["Назначить встречу на следующей неделе", "10:00", "normal"],
 ]
-const tasks = rows.map(([title, time, priority, client], index) => {
+const tasks = rows.map(([title, time, priority, clientName], index) => {
   const id = String(index + 1)
   const scheduledDay = index >= 6 ? 22 : 21
   const day = index === 11 ? 28 : scheduledDay
@@ -76,16 +83,30 @@ const tasks = rows.map(([title, time, priority, client], index) => {
     risk: false,
     needsClarification: false,
     executorOverdue: false,
-    channel: client ? channel : null,
-    targets: client
+    channel: clientName ? channel : null,
+    callback: null,
+    callbackContactsAmbiguous: false,
+    targets: clientName
       ? [
-          { type: "contact", id, label: client, hidden: false },
-          { type: "conversation", id, label: client, hidden: false },
+          { type: "contact", id, label: clientName, hidden: false },
+          { type: "conversation", id, label: clientName, hidden: false },
         ]
       : [],
   }
 })
 tasks[10].targets = [{ type: "conversation", id: null, hidden: true }]
+const callback = {
+  phoneNumber: "+70000000001",
+  phoneRaw: "+70000000001",
+  reason: "max_attempts",
+  requestType: "after_hours",
+  requestedAt: new Date("2026-12-21T09:00:00+03:00"),
+  attempts: 3,
+}
+// Task 2: several contacts share the phone. Task 3: one linked contact.
+tasks[1].callback = callback
+tasks[1].callbackContactsAmbiguous = true
+tasks[2].callback = callback
 const queue = ({ asOf = new Date() }) => {
   const now = new Date(asOf)
   const midnight = new Date(now)

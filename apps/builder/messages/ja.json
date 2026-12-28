@@ -9645,6 +9645,11 @@
         "unbound": "Not bound",
         "save": "Bind"
       }
+    },
+    "client": {
+      "title": "顧客",
+      "phone": "電話番号",
+      "ambiguous": "複数の連絡先が見つかりました"
     }
   }
 }
