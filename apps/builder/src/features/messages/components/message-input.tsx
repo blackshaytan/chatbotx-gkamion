@@ -45,6 +45,10 @@ import { client } from "@/lib/orpc/orpc"
 import { orpc } from "@/lib/orpc/query"
 import { useChatStore } from "../../chat/store/chat-store-provider"
 import { createMessageAction } from "../actions/create-message.action"
+import {
+  inboxTextLimitForChannel,
+  isInboxTextOverChannelLimit,
+} from "../lib/inbox-text-limit"
 import { createMessageWithRoutingBypassRequest } from "../schema/mutation"
 import type { MessageResource } from "../schema/resource"
 import { FileUploadPreview } from "./file-upload"
@@ -361,7 +365,21 @@ export const MessageInput = () => {
       ? true
       : undefined
 
+  const draftText = useWatch({
+    control: form.control,
+    name: "text",
+  })
+  const channelTextLimit = inboxTextLimitForChannel(channel)
+  const isOverChannelTextLimit = isInboxTextOverChannelLimit({
+    channel,
+    text: draftText,
+  })
+
   const sendMessage = useCallback(() => {
+    if (isOverChannelTextLimit) {
+      toast.error(t("validation.maxCharacters", { max: channelTextLimit }))
+      return
+    }
     if (!replyToMessage && lastContactComment) {
       form.setValue("replyToMessageId", lastContactComment.id)
       form.setValue(
@@ -381,6 +399,9 @@ export const MessageInput = () => {
     bypassThreadControlLock,
     selectedInboxId,
     selectedReplyOption?.needsBootstrap,
+    isOverChannelTextLimit,
+    channelTextLimit,
+    t,
   ])
 
   // Memoize keyboard handler
@@ -592,6 +613,12 @@ export const MessageInput = () => {
                   onSelect={setContent}
                 >
                   <Textarea
+                    aria-describedby={
+                      isOverChannelTextLimit
+                        ? "inbox-message-text-limit"
+                        : undefined
+                    }
+                    aria-invalid={isOverChannelTextLimit}
                     aria-label={t("actions.typeMessage")}
                     autoComplete="off"
                     className="h-16 resize-none border-0 px-1.5 py-1 shadow-none focus:ring-0 focus-visible:ring-0 dark:bg-neutral-900"
@@ -604,6 +631,15 @@ export const MessageInput = () => {
               )}
             />
           </div>
+          {isOverChannelTextLimit && (
+            <p
+              className="px-3 pb-1 text-destructive text-sm"
+              id="inbox-message-text-limit"
+              role="alert"
+            >
+              {t("validation.maxCharacters", { max: channelTextLimit })}
+            </p>
+          )}
           {!isInstagramPostComment && (
             <div className="px-2">
               <FileUploadPreview ref={fileUploadRef} />
@@ -716,7 +752,9 @@ export const MessageInput = () => {
                 aria-label={t("actions.sendMessage")}
                 className="px-2 py-1.5 [&_svg]:size-5"
                 disabled={
-                  !form.formState.isValid || form.formState.isSubmitting
+                  !form.formState.isValid ||
+                  form.formState.isSubmitting ||
+                  isOverChannelTextLimit
                 }
                 type="submit"
                 variant="ghost"

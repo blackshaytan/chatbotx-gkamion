@@ -15,7 +15,11 @@ import {
   uploader,
   uploadMultipleFiles,
 } from "@chatbotx.io/filesystem"
-import type { SendProductsContent } from "@chatbotx.io/flow-config"
+import {
+  countMessageCharacters,
+  resolveSendTextLengthLimits,
+  type SendProductsContent,
+} from "@chatbotx.io/flow-config"
 import { RealtimeEventType } from "@chatbotx.io/partysocket-config"
 import { createId } from "@chatbotx.io/utils"
 import {
@@ -197,6 +201,18 @@ export const createOutgoing = async (props: {
           onMissing: "reject",
         })
       : undefined
+
+  if ("text" in parsedInput && parsedInput.text) {
+    const textLimit = resolveSendTextLengthLimits({
+      channel: contactInbox.channel,
+    }).text
+    if (countMessageCharacters(parsedInput.text.trim()) > textLimit) {
+      throw validationException(
+        "text",
+        `Message text exceeds the ${textLimit} character limit for this channel.`,
+      )
+    }
+  }
 
   const { storageUrl } = await resolveTenantSettings({
     workspaceId: conversation.workspaceId,

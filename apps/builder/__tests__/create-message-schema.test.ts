@@ -121,6 +121,22 @@ describe("createMessageRequest", () => {
     }
   })
 
+  test("accepts a 1770-character reply", () => {
+    const result = createMessageRequest.safeParse({
+      text: "a".repeat(1770),
+    })
+
+    expect(result.success).toBe(true)
+  })
+
+  test("rejects text longer than the highest channel policy", () => {
+    const result = createMessageRequest.safeParse({
+      text: "a".repeat(6001),
+    })
+
+    expect(result.success).toBe(false)
+  })
+
   describe("products", () => {
     const products = {
       display: "products",
