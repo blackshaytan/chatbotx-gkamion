@@ -148,6 +148,44 @@ describe("messageService.createOutgoing", () => {
     })
   })
 
+  test("accepts an SMTP reply longer than 1000 characters", async () => {
+    await createOutgoing({
+      conversation: conversation as never,
+      contactInbox: { ...contactInbox, channel: "smtp" } as never,
+      input: { text: "a".repeat(1770) },
+      user: { id: "user-1" } as never,
+    })
+
+    expect(mockRepositoryCreate).toHaveBeenCalled()
+  })
+
+  test("accepts an Instagram reply of exactly 1000 characters", async () => {
+    await createOutgoing({
+      conversation: conversation as never,
+      contactInbox: { ...contactInbox, channel: "instagram" } as never,
+      input: { text: "a".repeat(1000) },
+      user: { id: "user-1" } as never,
+    })
+
+    expect(mockRepositoryCreate).toHaveBeenCalled()
+  })
+
+  test("rejects an Instagram reply longer than 1000 characters", async () => {
+    await expect(
+      createOutgoing({
+        conversation: conversation as never,
+        contactInbox: { ...contactInbox, channel: "instagram" } as never,
+        input: { text: "a".repeat(1770) },
+        user: { id: "user-1" } as never,
+      }),
+    ).rejects.toMatchObject({
+      code: "validation",
+      field: "text",
+    })
+
+    expect(mockRepositoryCreate).not.toHaveBeenCalled()
+  })
+
   test("announces a manager before queuing their channel reply", async () => {
     await createOutgoing({
       conversation: conversation as never,
