@@ -390,7 +390,12 @@ class CallbackTaskService extends BaseService {
         if (!current.contactId) {
           targets.push({ taskId, contactId: linkedContactId })
         }
-        if (contact.conversationId && !current.conversationId) {
+        // contactId narrows the union: only a linked contact carries a dialog.
+        if (
+          contact.contactId &&
+          contact.conversationId &&
+          !current.conversationId
+        ) {
           targets.push({ taskId, conversationId: contact.conversationId })
         }
       }
