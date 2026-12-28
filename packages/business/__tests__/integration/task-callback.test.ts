@@ -121,13 +121,23 @@ vi.mock("../../src/notification/service", () => ({
   formatCommentExcerpt: (text: string) => text,
 }))
 
-vi.mock("@chatbotx.io/worker-config", () => ({
-  enqueueLinkCallbackContactToGkamion: vi.fn().mockResolvedValue(undefined),
-}))
+vi.mock("@chatbotx.io/worker-config", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@chatbotx.io/worker-config")>()
+  return {
+    ...actual,
+    // Vitest already keeps queues fake. This only records the callback enqueue.
+    enqueueLinkCallbackContactToGkamion: vi.fn().mockResolvedValue(undefined),
+  }
+})
 
-vi.mock("@chatbotx.io/events", () => ({
-  emitContactCreated: vi.fn().mockResolvedValue(undefined),
-}))
+vi.mock("@chatbotx.io/events", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@chatbotx.io/events")>()
+  return {
+    ...actual,
+    emitContactCreated: vi.fn().mockResolvedValue(undefined),
+  }
+})
 
 const ownerId = createId()
 const member1Id = createId()
