@@ -344,4 +344,5 @@ export type TaskNotificationOutboxModel =
   typeof schema.taskNotificationOutboxModel.$inferSelect
 export type TaskWatcherModel = typeof schema.taskWatcherModel.$inferSelect
 export type TaskTargetModel = typeof schema.taskTargetModel.$inferSelect
+export type TaskCallbackModel = typeof schema.taskCallbackModel.$inferSelect
 export type NotificationModel = typeof schema.notificationModel.$inferSelect

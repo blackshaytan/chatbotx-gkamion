@@ -38,6 +38,22 @@ export const taskRelations = defineRelationsPart(schema, (r) => ({
       from: r.taskModel.id,
       to: r.taskRequestModel.taskId,
     }),
+    callback: r.one.taskCallbackModel({
+      from: r.taskModel.id,
+      to: r.taskCallbackModel.taskId,
+    }),
+  },
+  taskCallbackModel: {
+    workspace: r.one.workspaceModel({
+      from: r.taskCallbackModel.workspaceId,
+      to: r.workspaceModel.id,
+      optional: false,
+    }),
+    task: r.one.taskModel({
+      from: r.taskCallbackModel.taskId,
+      to: r.taskModel.id,
+      optional: false,
+    }),
   },
   taskWatcherModel: {
     task: r.one.taskModel({
