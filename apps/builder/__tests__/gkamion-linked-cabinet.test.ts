@@ -26,6 +26,23 @@ vi.mock("@chatbotx.io/business", () => ({
     }
   },
 }))
+// The cabinet lives in packages/business/src/gkamion and imports these services
+// by relative path, so the mocks target the resolved modules directly.
+vi.mock("../../../packages/business/src/contact/service", () => ({
+  contactService: { findByIdOrFail: mocks.find },
+}))
+vi.mock("../../../packages/business/src/contact-custom-field/service", () => ({
+  contactCustomFieldService: {
+    listWithDefinitions: mocks.fields,
+    setValues: mocks.setValues,
+  },
+}))
+vi.mock("../../../packages/business/src/custom-field/service", () => ({
+  customFieldService: { findByKey: mocks.findByKey },
+}))
+vi.mock("../../../packages/business/src/external-crm/service", () => ({
+  externalCrmService: { findLinkedCustomerId: mocks.findLinkedCustomerId },
+}))
 vi.mock("@chatbotx.io/logger", () => ({
   getChildLogger: () => ({ error: vi.fn() }),
 }))

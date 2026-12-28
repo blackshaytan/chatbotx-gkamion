@@ -45,6 +45,7 @@ export const DefaultJobAction = {
   syncWelcomeMessageFlows: "syncWelcomeMessageFlows",
   deleteWelcomeMessageFlows: "deleteWelcomeMessageFlows",
   processInboundWebhookRequest: "processInboundWebhookRequest",
+  linkCallbackContactToGkamion: "linkCallbackContactToGkamion",
 } as const
 
 export const syncExternalCalendarEventJobId = (
@@ -354,7 +355,46 @@ export const enqueueProcessInboundWebhookRequest = async (
   )
 }
 
+/**
+ * Binds the contact of a callback task to the gkamion customer with its phone.
+ * Carries ids only: the phone is read from the contact by the handler.
+ */
+export type JobLinkCallbackContactToGkamion = {
+  type: typeof DefaultJobAction.linkCallbackContactToGkamion
+  data: {
+    workspaceId: string
+    contactId: string
+  }
+}
+
+export const linkCallbackContactToGkamionJobId = (
+  workspaceId: string,
+  contactId: string,
+) => `callback-gkamion-${workspaceId}-${contactId}`
+
+export const enqueueLinkCallbackContactToGkamion = async (
+  data: JobLinkCallbackContactToGkamion["data"],
+): Promise<void> => {
+  await defaultQueue.add(
+    DefaultJobAction.linkCallbackContactToGkamion,
+    { type: DefaultJobAction.linkCallbackContactToGkamion, data },
+    {
+      jobId: linkCallbackContactToGkamionJobId(
+        data.workspaceId,
+        data.contactId,
+      ),
+      // Rides out a gkamion outage: retries after 1, 2, 4, 8 and 16 minutes.
+      attempts: 6,
+      backoff: { type: "exponential", delay: 60_000 },
+      // Kept, a finished job would block the next callback of this contact.
+      removeOnComplete: true,
+      removeOnFail: true,
+    },
+  )
+}
+
 export type DefaultJobData =
+  | JobLinkCallbackContactToGkamion
   | JobProcessInboundWebhookRequest
   | JobSyncWelcomeMessageFlows
   | JobDeleteWelcomeMessageFlows

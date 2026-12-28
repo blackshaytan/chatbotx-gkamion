@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm"
 import { and, type DatabaseClient, db, desc, eq, isNull } from "../../client"
 import { internalMessageModel, taskModel, taskRequestModel } from "../../schema"
 import type { InternalMessageModel } from "../../types"
+import { taskWithRelations } from "./with-relations"
 
 const open = sql`${taskModel.status} in ('todo', 'in_progress')`
 const waiting = sql`exists (
@@ -153,13 +154,7 @@ export const taskControlMetricsRepository = {
     }
     const rows = await tx.query.taskModel.findMany({
       where: { workspaceId, id: { in: ids } },
-      with: {
-        watchers: { columns: { userId: true }, orderBy: { id: "asc" } },
-        targets: {
-          orderBy: { id: "asc" },
-          with: { contact: { columns: { fullName: true } } },
-        },
-      },
+      with: taskWithRelations,
     })
     const byId = new Map(rows.map((row) => [row.id, row]))
     return ids.flatMap((id) => {

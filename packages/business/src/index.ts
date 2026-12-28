@@ -149,6 +149,10 @@ export * from "./smart-delay"
 export * from "./spreadsheet"
 export * from "./staff-assistant"
 export * from "./tag"
+// Not barrel-exported: callback-service hashes lock keys with Node's `crypto`
+// and enqueues through worker-config. This barrel is traced into the builder's
+// Edge Runtime bundle, where a Node built-in is a hard compile error. Import
+// from `@chatbotx.io/business/task/callback` instead.
 export * from "./task"
 export * from "./template"
 export * from "./template-params"

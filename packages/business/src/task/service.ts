@@ -15,10 +15,12 @@ import {
   inboxTeamMemberRepository,
   internalThreadRepository,
   type TaskAssignmentRow,
+  type TaskCallbackInsert,
   type TaskListFilter,
   type TaskRequestState,
   type TaskTargetInsert,
   type TaskWithRelations,
+  taskCallbackRepository,
   taskControlRepository,
   taskRepository,
   taskRequestRepository,
@@ -81,6 +83,17 @@ export type TaskTargetsInput = {
   messageId?: string
 }
 
+export type CreateTaskCallbackInput = Pick<
+  TaskCallbackInsert,
+  | "externalRequestId"
+  | "phoneRaw"
+  | "phoneNumber"
+  | "reason"
+  | "requestType"
+  | "requestedAt"
+  | "attempts"
+>
+
 export type CreateTaskInput = {
   workspaceId: string
   actor: TaskActor
@@ -93,6 +106,11 @@ export type CreateTaskInput = {
   watcherUserIds?: string[]
   targets?: TaskTargetsInput
   accessScope?: TaskAccessScope
+  /**
+   * Internal: set only by `callbackTaskService`, which handles the unique
+   * violation raised when the request already has a task.
+   */
+  callback?: CreateTaskCallbackInput
 }
 
 export type TaskAccessScope = ContactAccessScope & { hideTargets?: boolean }
@@ -195,6 +213,12 @@ class TaskService extends BaseService {
         },
         tx,
       })
+      if (input.callback) {
+        await taskCallbackRepository.insert({
+          values: { ...input.callback, workspaceId, taskId: task.id },
+          tx,
+        })
+      }
       await this.addWatcherRows({
         taskId: task.id,
         threadId: thread.id,

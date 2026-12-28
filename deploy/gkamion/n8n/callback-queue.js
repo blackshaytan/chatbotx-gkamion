@@ -217,7 +217,7 @@ const applyCallResult = (row, result, now) => {
     if (attempts >= MAX_ATTEMPTS) {
       return {
         ...row,
-        status: "failed",
+        status: "task_pending",
         attempts,
         last_error: describeError(result),
       }
@@ -272,7 +272,7 @@ const awaitReport = (row, now) => {
     return { ...row, status: "verifying" }
   }
   // The call may have happened: never redial automatically, staff checks it.
-  return { ...row, status: "failed", last_error: "report_missing" }
+  return { ...row, status: "task_pending", last_error: "report_missing" }
 }
 
 // Retries reuse request_id, so it is only a fallback for rows without a session id.
@@ -329,7 +329,7 @@ const verifyCall = (row, report, now, nextWindow) => {
   }
   const attempts = Number(row.attempts || 0)
   if (attempts >= MAX_ATTEMPTS) {
-    return { ...row, status: "failed", last_error: "max_attempts" }
+    return { ...row, status: "task_pending", last_error: "max_attempts" }
   }
   // Scenario calls ring the manager first, so an unanswered employee leg
   // means the group missed the call.
@@ -373,39 +373,34 @@ const isExpired = (row, now, workingDaysBetween) => {
   return workingDaysBetween(created, now) > TWO_WORKING_DAYS
 }
 
-// Carries the client phone: send it to ChatbotX only, never to alerts or logs.
-const buildStaffTask = (row) => {
-  const cause = row.taskReason || row.last_error || "unknown"
-  const requestedAt = parseTime(row.event_datetime)
-  const requestedAtText = requestedAt
-    ? requestedAt.toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })
-    : "не указано"
-  const lines = [
-    `Причина: ${cause}`,
-    `Тип заявки: ${row.reason || "не указан"}`,
-    `Телефон клиента: ${row.phone || "не указан"}`,
-    `Время заявки (МСК): ${requestedAtText}`,
-    `Попыток: ${Number(row.attempts || 0)}`,
-  ]
-  if (cause === "report_missing") {
-    lines.push(
-      "Звонок мог состояться: проверьте журнал Novofon перед перезвоном.",
-    )
-  }
+// Body of `tasks.createCallback`. Carries the client phone: send it to ChatbotX
+// only, never to alerts or logs. The key depends on the row id alone, so every
+// report about one request updates the same task.
+const buildCallbackPayload = (row) => {
+  const requestedAt =
+    parseTime(row.event_datetime) || parseTime(row.createdAt) || new Date()
   return {
-    title: "Обратный звонок не выполнен",
-    description: lines.join("\n"),
-    priority: "high",
+    externalRequestId: `novofon-callback:${row.id}`,
+    phone: String(row.phone || ""),
+    reason: row.taskReason || row.last_error || "unknown",
+    requestType: row.reason,
+    requestedAt: requestedAt.toISOString(),
+    attempts: Number(row.attempts || 0),
     contactId: row.contact_id || undefined,
     conversationId: row.conversation_id || undefined,
   }
 }
 
+// Takes a count only: failed items and API errors may carry the client phone.
+const buildTaskErrorAlert = (count) =>
+  `Очередь обратных звонков: ChatbotX не создал задачи менеджеру (заявок: ${count}). Повторим при следующем запуске.`
+
 module.exports = {
   ACTIVE_STATUSES,
   acceptChatRequest,
   applyCallResult,
-  buildStaffTask,
+  buildCallbackPayload,
+  buildTaskErrorAlert,
   claimPending,
   inspectCalling,
   isExpired,

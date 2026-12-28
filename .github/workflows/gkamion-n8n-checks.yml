@@ -8,6 +8,10 @@ on:
     paths:
       - deploy/gkamion/n8n/**
       - .github/workflows/gkamion-n8n-checks.yml
+  pull_request:
+    paths:
+      - deploy/gkamion/n8n/**
+      - .github/workflows/gkamion-n8n-checks.yml
   workflow_dispatch:
 
 permissions:

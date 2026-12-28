@@ -45,7 +45,7 @@ Use `search_tools` when the task needs something outside the default set (e.g. d
 
 ## Available tools
 
-Tool names are derived from the OpenAPI `operationId` converted to `snake_case` (e.g. `tags.list` → `tags_list`). The current default set has 53 tools:
+Tool names are derived from the OpenAPI `operationId` converted to `snake_case` (e.g. `tags.list` → `tags_list`). The current default set has 54 tools:
 
 ### Capabilities
 
@@ -174,8 +174,9 @@ Tool names are derived from the OpenAPI `operationId` converted to `snake_case` 
 |---|---|
 | `tasks_list` | List tasks |
 | `tasks_create` | Create task |
+| `tasks_create_callback` | Create callback task |
 
-Other task operations (`tasks_queue` for open tasks grouped by deadline, `tasks_count`, `tasks_take`, `tasks_get`, `tasks_complete` with optional `result`, `tasks_correct_result` for appending a correction, updates, watchers, `tasks_comments_list` / `tasks_comments_create` / `tasks_comments_update` / `tasks_comments_delete`, `tasks_attachments_upload` [multipart file], `tasks_reviewers`, `tasks_submit_request`, `tasks_claim_request`, `tasks_reply_request`, `tasks_supplement_request`, `tasks_intervene`, `tasks_control_summary`, `tasks_control_performance`, `tasks_control_items`, `tasks_control_activity`, `tasks_control_settings`, `tasks_update_control_settings`, `tasks_set_control_grant`, etc.) are reachable via `search_tools` → `call_tool`, not `tools/list`. Review, decision and control tools need a token bound to a member. Token binding itself is session-only and has no public operation.
+Other task operations (`tasks_queue` for open tasks grouped by deadline, `tasks_count`, `tasks_take`, `tasks_get`, `tasks_complete` with optional `result`, `tasks_correct_result` for appending a correction, updates, watchers, `tasks_comments_list` / `tasks_comments_create` / `tasks_comments_update` / `tasks_comments_delete`, `tasks_attachments_upload` [multipart file], `tasks_reviewers`, `tasks_submit_request`, `tasks_claim_request`, `tasks_reply_request`, `tasks_supplement_request`, `tasks_intervene`, `tasks_control_summary`, `tasks_control_performance`, `tasks_control_items`, `tasks_control_activity`, `tasks_control_settings`, `tasks_update_control_settings`, `tasks_set_control_grant`, `tasks_relink_callback_contacts` (hidden from `tasks/list`; `dryRun` required, refused for member-bound tokens), etc.) are reachable via `search_tools` → `call_tool`, not `tools/list`. Review, decision and control tools need a token bound to a member. Token binding itself is session-only and has no public operation.
 
 Staff assistant settings (`staff_assistant_get`, `staff_assistant_update`, `staff_assistant_test`) are reachable through `search_tools` → `call_tool` with the `settings` scope. The bound token must explicitly include `chats`; it grants the assistant its own token permissions, independently of the employee's permissions.
 

@@ -52,6 +52,9 @@ const resolveApiAccess = vi.fn()
 const submit = vi.fn()
 const summary = vi.fn()
 const setGrant = vi.fn()
+vi.mock("@chatbotx.io/business/task/callback", () => ({
+  callbackTaskService: { create: vi.fn(), relinkContacts: vi.fn() },
+}))
 vi.mock("@chatbotx.io/business", () => ({
   taskService: {
     list: vi.fn(),

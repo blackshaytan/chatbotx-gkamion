@@ -80,6 +80,9 @@ const taskService = {
   deleteComment: vi.fn(),
   uploadAttachment: vi.fn(),
 }
+vi.mock("@chatbotx.io/business/task/callback", () => ({
+  callbackTaskService: { create: vi.fn(), relinkContacts: vi.fn() },
+}))
 vi.mock("@chatbotx.io/business", () => ({
   taskService,
   onNotificationsCreated: vi.fn(),

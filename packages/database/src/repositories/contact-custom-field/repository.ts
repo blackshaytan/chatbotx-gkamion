@@ -53,6 +53,38 @@ export const contactCustomFieldRepository = {
         ),
       )
   },
+  /** Contacts whose field with this name holds the value. */
+  async listContactIdsByFieldValue(
+    input: {
+      workspaceId: string
+      fieldName: string
+      value: string
+      limit: number
+    },
+    tx: DatabaseClient = db,
+  ): Promise<string[]> {
+    const rows = await tx
+      .select({ contactId: contactCustomFieldModel.contactId })
+      .from(contactCustomFieldModel)
+      .innerJoin(
+        customFieldModel,
+        eq(contactCustomFieldModel.customFieldId, customFieldModel.id),
+      )
+      .innerJoin(
+        contactModel,
+        eq(contactCustomFieldModel.contactId, contactModel.id),
+      )
+      .where(
+        and(
+          eq(contactModel.workspaceId, input.workspaceId),
+          eq(customFieldModel.workspaceId, input.workspaceId),
+          eq(customFieldModel.name, input.fieldName),
+          sql`btrim(${contactCustomFieldModel.value}) = ${input.value}`,
+        ),
+      )
+      .limit(input.limit)
+    return rows.map((row) => row.contactId)
+  },
   listWithDefinitionByContact(
     input: { contactId: string; workspaceId: string },
     tx: DatabaseClient = db,

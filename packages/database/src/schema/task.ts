@@ -4,6 +4,7 @@ import {
   boolean,
   check,
   index,
+  integer,
   pgEnum,
   pgTable,
   text,
@@ -187,6 +188,44 @@ export const taskTargetModel = pgTable(
     check(
       "TaskTarget_single_target_check",
       sql`num_nonnulls("contactId", "conversationId", "messageId") = 1`,
+    ),
+  ],
+)
+
+export const taskCallbackModel = pgTable(
+  "TaskCallback",
+  {
+    ...sharedColumns,
+    workspaceId: bigintAsString()
+      .notNull()
+      .references(() => workspaceModel.id, {
+        onDelete: "cascade",
+        onUpdate: "cascade",
+      }),
+    taskId: bigintAsString()
+      .notNull()
+      .references(() => taskModel.id, {
+        onDelete: "cascade",
+        onUpdate: "cascade",
+      }),
+    externalRequestId: text().notNull(),
+    phoneRaw: text().notNull(),
+    // E.164, or null when the raw value cannot be normalized.
+    phoneNumber: text(),
+    reason: text().notNull(),
+    requestType: text().notNull(),
+    requestedAt: timestamp(timestampConfig).notNull(),
+    attempts: integer().notNull(),
+  },
+  (table) => [
+    uniqueIndex("TaskCallback_taskId_key").on(table.taskId),
+    uniqueIndex("TaskCallback_workspaceId_externalRequestId_key").on(
+      table.workspaceId,
+      table.externalRequestId,
+    ),
+    index("TaskCallback_workspaceId_phoneNumber_idx").on(
+      table.workspaceId,
+      table.phoneNumber,
     ),
   ],
 )

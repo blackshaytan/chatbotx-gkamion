@@ -8,6 +8,7 @@ import { Loader2Icon } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { useMemo } from "react"
 import type { z } from "zod"
+import { taskClient } from "../lib/task-client"
 import type { taskPrivateResource } from "../schema/public"
 import { TaskActions } from "./task-actions"
 import { TaskAssigneeLabel } from "./task-assignee-label"
@@ -118,33 +119,49 @@ export const TasksTable = ({
         id: "contact",
         header: t("fields.contact"),
         cell: ({ row }) => {
-          const contactTarget = row.original.targets.find(
-            (target) => target.type === "contact",
-          )
+          const client = taskClient(row.original)
           const conversationTarget = row.original.targets.find(
             (target) => target.type === "conversation",
           )
+          const phone = client.phone && (
+            <span className="block" dir="ltr">
+              {client.phone}
+            </span>
+          )
 
-          if (contactTarget?.hidden) {
-            return <span className="text-muted-foreground">{t("hidden")}</span>
+          if (client.hidden) {
+            return (
+              <div>
+                <span className="text-muted-foreground">{t("hidden")}</span>
+                {phone}
+              </div>
+            )
           }
 
-          if (!contactTarget?.label) {
-            return <span>—</span>
+          if (!client.name) {
+            return phone || <span>—</span>
           }
 
           if (conversationTarget?.hidden || !conversationTarget?.id) {
-            return <span>{contactTarget.label}</span>
+            return (
+              <div>
+                <span>{client.name}</span>
+                {phone}
+              </div>
+            )
           }
 
           return (
-            <Button
-              className="h-auto p-0"
-              onClick={() => onTaskSelect(row.original)}
-              variant="link"
-            >
-              {contactTarget.label}
-            </Button>
+            <div>
+              <Button
+                className="h-auto p-0"
+                onClick={() => onTaskSelect(row.original)}
+                variant="link"
+              >
+                {client.name}
+              </Button>
+              {phone}
+            </div>
           )
         },
         enableSorting: false,

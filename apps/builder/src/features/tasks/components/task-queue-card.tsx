@@ -7,6 +7,7 @@ import { CalendarClockIcon, MessageSquareIcon } from "lucide-react"
 import { useTranslations } from "next-intl"
 import { InboxIcon } from "@/features/inboxes/components/inbox-icon"
 import type { SessionTask } from "../lib/task-actions"
+import { taskClient } from "../lib/task-client"
 import { visibleConversation } from "../lib/task-navigation"
 import { TaskActions } from "./task-actions"
 import { TaskAssigneeLabel } from "./task-assignee-label"
@@ -35,9 +36,7 @@ export const TaskQueueCard = ({
   const chat = visibleConversation(task.targets)
   const channel =
     chat && channelTypes.options.find((value) => value === task.channel)
-  const client = task.targets.find(
-    (target) => target.type === "contact" && !target.hidden,
-  )?.label
+  const client = taskClient(task)
   return (
     <article
       className={cn(
@@ -68,7 +67,12 @@ export const TaskQueueCard = ({
         >
           {task.title}
         </button>
-        <div className="flex items-center gap-1.5 text-muted-foreground text-xs">
+        <div
+          className={cn(
+            "flex items-center gap-1.5 text-muted-foreground text-xs",
+            client.phone && "flex-wrap",
+          )}
+        >
           {channel && (
             <InboxIcon
               channel={channel}
@@ -83,9 +87,17 @@ export const TaskQueueCard = ({
             </>
           )}
           {!chat && <span className="shrink-0">{t("views.noChat")}</span>}
-          {client && (
+          {client.name && (
             <span className="truncate border-s ps-1.5 text-foreground">
-              {client}
+              {client.name}
+            </span>
+          )}
+          {client.phone && (
+            <span
+              className="border-s ps-1.5 text-foreground [overflow-wrap:anywhere]"
+              dir="ltr"
+            >
+              {client.phone}
             </span>
           )}
           {task.rescheduleCount > 0 && (

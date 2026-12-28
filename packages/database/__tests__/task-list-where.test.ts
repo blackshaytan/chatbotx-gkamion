@@ -5,6 +5,8 @@ import {
   TASK_LIST_ORDER_BY,
 } from "../src/repositories/task/list-where"
 
+const CONTACT_PHONE_IN_WHERE = /"contact":\{[^}]*"phoneNumber"/
+
 describe("buildTaskListWhere", () => {
   test("always scopes to the workspace", () => {
     expect(buildTaskListWhere({ workspaceId: "ws-1" })).toEqual({
@@ -99,7 +101,7 @@ describe("buildTaskListWhere", () => {
     })
   })
 
-  test("q with hideTargets=true searches only by title with escaped like pattern", () => {
+  test("q with hideTargets=true searches title and callback phones, not contacts", () => {
     const q = "100%_ready\\test"
     expect(
       buildTaskListWhere({
@@ -109,7 +111,18 @@ describe("buildTaskListWhere", () => {
       }),
     ).toEqual({
       workspaceId: "ws-1",
-      title: { ilike: "%100\\%\\_ready\\\\test%" },
+      OR: [
+        { title: { ilike: "%100\\%\\_ready\\\\test%" } },
+        {
+          callback: {
+            workspaceId: "ws-1",
+            OR: [
+              { phoneNumber: { ilike: "%100\\%\\_ready\\\\test%" } },
+              { phoneRaw: { ilike: "%100\\%\\_ready\\\\test%" } },
+            ],
+          },
+        },
+      ],
     })
   })
 
@@ -126,6 +139,15 @@ describe("buildTaskListWhere", () => {
       OR: [
         { title: { ilike: "%alice%" } },
         {
+          callback: {
+            workspaceId: "ws-1",
+            OR: [
+              { phoneNumber: { ilike: "%alice%" } },
+              { phoneRaw: { ilike: "%alice%" } },
+            ],
+          },
+        },
+        {
           targets: {
             contact: {
               workspaceId: "ws-1",
@@ -139,5 +161,25 @@ describe("buildTaskListWhere", () => {
         },
       ],
     })
+  })
+
+  test("q matches callback phones and never the contact phone", () => {
+    const where = buildTaskListWhere({ workspaceId: "ws-1", q: "70000000001" })
+
+    expect(where.OR).toContainEqual({
+      callback: {
+        workspaceId: "ws-1",
+        OR: [
+          { phoneNumber: { ilike: "%70000000001%" } },
+          { phoneRaw: { ilike: "%70000000001%" } },
+        ],
+      },
+    })
+    expect(where.OR).toContainEqual({
+      targets: {
+        contact: { workspaceId: "ws-1", fullName: { ilike: "%70000000001%" } },
+      },
+    })
+    expect(JSON.stringify(where.OR)).not.toMatch(CONTACT_PHONE_IN_WHERE)
   })
 })

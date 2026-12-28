@@ -9645,6 +9645,11 @@
         "unbound": "Not bound",
         "save": "Bind"
       }
+    },
+    "client": {
+      "title": "客戶",
+      "phone": "電話",
+      "ambiguous": "找到多個聯絡人"
     }
   }
 }

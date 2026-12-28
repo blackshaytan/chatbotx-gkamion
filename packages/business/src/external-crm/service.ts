@@ -1,5 +1,6 @@
 import { and, db, eq, lte } from "@chatbotx.io/database/client"
 import {
+  contactCustomFieldRepository,
   findContactMatches,
   findExternalCustomerIdentity,
   findExternalOrder,
@@ -20,7 +21,10 @@ import { emitContactCreated } from "@chatbotx.io/events"
 import { distributedLock } from "@chatbotx.io/redis"
 import { createId } from "@chatbotx.io/utils"
 import { BaseService } from "../base.service"
-import { reconcileGkamionCustomerContacts } from "../contact/gkamion-customer-link"
+import {
+  GKAMION_CUSTOMER_ID_FIELD,
+  reconcileGkamionCustomerContacts,
+} from "../contact/gkamion-customer-link"
 import { normalizeIdentityPhoneToE164 } from "../contact/phone"
 import { contactService } from "../contact/service"
 import { notFoundException, validationException } from "../errors"
@@ -518,6 +522,73 @@ class ExternalCrmService extends BaseService {
       ),
     ]
     return ids.length === 1 ? ids[0] : null
+  }
+
+  /**
+   * Binds a customer only while neither side is bound. Unlike `syncCustomer`
+   * it never merges contacts and never moves a binding. Fills empty names.
+   */
+  async linkCustomerIfUnclaimed(input: {
+    workspaceId: string
+    contactId: string
+    externalCustomerId: string
+    firstName: string | null
+    lastName: string | null
+  }): Promise<"linked" | "contact_already_linked" | "customer_claimed"> {
+    const { workspaceId, contactId, externalCustomerId } = input
+    return await distributedLock.runExclusive({
+      key: identityLockKey(workspaceId, externalCustomerId),
+      timeoutInSeconds: LOCK_TIMEOUT_SECONDS,
+      fn: async () => {
+        const own = await listExternalCustomerIdentitiesForContact(db, {
+          workspaceId,
+          contactId,
+          provider: PROVIDER,
+        })
+        if (own.length > 0) {
+          return "contact_already_linked"
+        }
+        const [identity, fieldHolders] = await Promise.all([
+          findExternalCustomerIdentity(db, {
+            workspaceId,
+            provider: PROVIDER,
+            externalCustomerId,
+          }),
+          // Two are enough to see a holder other than this contact.
+          contactCustomFieldRepository.listContactIdsByFieldValue({
+            workspaceId,
+            fieldName: GKAMION_CUSTOMER_ID_FIELD,
+            value: externalCustomerId,
+            limit: 2,
+          }),
+        ])
+        if (identity || fieldHolders.some((id) => id !== contactId)) {
+          return "customer_claimed"
+        }
+
+        // Names go first: a retry after a failure here still finds no link.
+        const contact = await contactService.findByIdOrFail({
+          workspaceId,
+          id: contactId,
+        })
+        const names = {
+          ...(!contact.firstName?.trim() &&
+            input.firstName && { firstName: input.firstName }),
+          ...(!contact.lastName?.trim() &&
+            input.lastName && { lastName: input.lastName }),
+        }
+        if (Object.keys(names).length > 0) {
+          await contactService.update({ workspaceId, id: contactId }, names)
+        }
+        await db.insert(externalCustomerIdentityModel).values({
+          workspaceId,
+          provider: PROVIDER,
+          externalCustomerId,
+          contactId,
+        })
+        return "linked"
+      },
+    })
   }
 
   async listOrdersForContact(input: {

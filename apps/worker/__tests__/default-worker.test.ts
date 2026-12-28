@@ -26,6 +26,7 @@ const workerState = vi.hoisted(() => ({
   submitMetaCatalogSync: vi.fn(),
   syncWelcomeMessageFlows: vi.fn(),
   deleteWelcomeMessageFlows: vi.fn(),
+  linkCallbackContactToGkamion: vi.fn(),
   workerClose: vi.fn(async () => undefined),
   workerOn: vi.fn(),
 }))
@@ -75,6 +76,7 @@ vi.mock("@chatbotx.io/worker-config", async (importOriginal) => {
       submitMetaCatalogSync: "submitMetaCatalogSync",
       syncWelcomeMessageFlows: "syncWelcomeMessageFlows",
       deleteWelcomeMessageFlows: "deleteWelcomeMessageFlows",
+      linkCallbackContactToGkamion: "linkCallbackContactToGkamion",
     },
     defaultQueue: {
       add: (...args: unknown[]) => workerState.defaultQueueAdd(...args),
@@ -156,6 +158,10 @@ vi.mock("../src/default/handlers/sync-tag", () => ({
   handleSyncTag: vi.fn(),
 }))
 
+vi.mock("../src/default/handlers/link-callback-contact-to-gkamion", () => ({
+  linkCallbackContactToGkamion: workerState.linkCallbackContactToGkamion,
+}))
+
 vi.mock("../src/default/handlers/welcome-message-flows", () => ({
   syncWelcomeMessageFlows: workerState.syncWelcomeMessageFlows,
   deleteWelcomeMessageFlows: workerState.deleteWelcomeMessageFlows,
@@ -228,6 +234,7 @@ beforeEach(() => {
   workerState.submitMetaCatalogSync.mockReset()
   workerState.syncWelcomeMessageFlows.mockReset()
   workerState.deleteWelcomeMessageFlows.mockReset()
+  workerState.linkCallbackContactToGkamion.mockReset()
   workerState.resolveWorkspaceId.mockResolvedValue("workspace-1")
   workerState.isBlockedWorkspace.mockResolvedValue(false)
 })
@@ -365,5 +372,28 @@ describe("default worker — welcome message flows", () => {
 
     expect(workerState.syncWelcomeMessageFlows).not.toHaveBeenCalled()
     expect(workerState.deleteWelcomeMessageFlows).not.toHaveBeenCalled()
+  })
+})
+
+describe("default worker — callback contact gkamion link", () => {
+  const job: DefaultJobData = {
+    type: "linkCallbackContactToGkamion",
+    data: { workspaceId: "workspace-1", contactId: "contact-1" },
+  }
+
+  test("dispatches the job for an active workspace", async () => {
+    await processDefaultJob(job)
+
+    expect(workerState.linkCallbackContactToGkamion).toHaveBeenCalledWith(
+      job.data,
+    )
+  })
+
+  test("skips the job for a blocked workspace", async () => {
+    workerState.isBlockedWorkspace.mockResolvedValue(true)
+
+    await processDefaultJob(job)
+
+    expect(workerState.linkCallbackContactToGkamion).not.toHaveBeenCalled()
   })
 })

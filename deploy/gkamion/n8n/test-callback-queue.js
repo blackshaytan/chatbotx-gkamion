@@ -2,7 +2,8 @@ const assert = require("node:assert/strict")
 const {
   acceptChatRequest,
   applyCallResult,
-  buildStaffTask,
+  buildCallbackPayload,
+  buildTaskErrorAlert,
   claimPending,
   inspectCalling,
   isExpired,
@@ -201,7 +202,7 @@ const chatMaxAttempts = verifyCall(
   now,
   { callFrom: now },
 )
-assert.equal(chatMaxAttempts.status, "failed")
+assert.equal(chatMaxAttempts.status, "task_pending")
 assert.equal(chatMaxAttempts.last_error, "max_attempts")
 
 const legacyMaxAttempts = verifyCall(
@@ -213,7 +214,7 @@ const legacyMaxAttempts = verifyCall(
   now,
   { callFrom: now },
 )
-assert.equal(legacyMaxAttempts.status, "failed")
+assert.equal(legacyMaxAttempts.status, "task_pending")
 assert.equal(legacyMaxAttempts.last_error, "max_attempts")
 
 // Legacy talk behavior
@@ -234,7 +235,7 @@ const failed = applyCallResult(
   { error: "novofon" },
   now,
 )
-assert.equal(failed.status, "failed")
+assert.equal(failed.status, "task_pending")
 
 const stale = inspectCalling(
   {
@@ -326,7 +327,7 @@ assert.equal(
   10 * 60 * 1000,
 )
 
-// Client-specific error reaching max attempts becomes failed
+// Client-specific error reaching max attempts waits for its staff task
 const clientContactErrorFailed = applyCallResult(
   { status: "calling", attempts: 2 },
   {
@@ -336,7 +337,7 @@ const clientContactErrorFailed = applyCallResult(
   },
   now,
 )
-assert.equal(clientContactErrorFailed.status, "failed")
+assert.equal(clientContactErrorFailed.status, "task_pending")
 assert.equal(clientContactErrorFailed.attempts, 3)
 assert.equal(
   clientContactErrorFailed.last_error,
@@ -452,7 +453,7 @@ assert.equal(
   30 * 60 * 1000,
 )
 
-// Missing report after deadline becomes failed/report_missing
+// Missing report after deadline becomes task_pending/report_missing
 const verifyingAfterDeadline = {
   status: "verifying",
   attempts: 1,
@@ -460,11 +461,26 @@ const verifyingAfterDeadline = {
   next_attempt_at: new Date(now.getTime() - 1000).toISOString(),
 }
 const awaitAfterDeadline = verifyCall(verifyingAfterDeadline, null, now)
-assert.equal(awaitAfterDeadline.status, "failed")
+assert.equal(awaitAfterDeadline.status, "task_pending")
 assert.equal(awaitAfterDeadline.last_error, "report_missing")
 
-// Wave B3: buildStaffTask includes reason, phone, time, attempts; report_missing warns not to redial blindly
-const normalStaffTask = buildStaffTask({
+// A task_pending row is neither claimed for a call nor treated as active.
+assert.equal(claimPending({ status: "task_pending" }), null)
+const afterTaskPending = acceptChatRequest({
+  secretOk: true,
+  requestId: "r9",
+  phone: "+70000000009",
+  existingRows: [
+    { id: 9, phone: "+70000000009", request_id: "r9", status: "task_pending" },
+  ],
+  window,
+  now,
+})
+assert.equal(afterTaskPending.body.status, "queued")
+
+// createCallback payload: ChatbotX builds title, priority and description itself
+const callbackRow = {
+  id: 701,
   reason: "after_hours",
   last_error: "max_attempts",
   phone: "+70000000010",
@@ -472,34 +488,62 @@ const normalStaffTask = buildStaffTask({
   attempts: 3,
   contact_id: "cnt-123",
   conversation_id: "cnv-456",
+}
+assert.deepEqual(buildCallbackPayload(callbackRow), {
+  externalRequestId: "novofon-callback:701",
+  phone: "+70000000010",
+  reason: "max_attempts",
+  requestType: "after_hours",
+  requestedAt: "2026-12-25T07:00:00.000Z",
+  attempts: 3,
+  contactId: "cnt-123",
+  conversationId: "cnv-456",
 })
-assert.equal(normalStaffTask.title, "Обратный звонок не выполнен")
-assert.equal(normalStaffTask.priority, "high")
-assert.equal(normalStaffTask.contactId, "cnt-123")
-assert.equal(normalStaffTask.conversationId, "cnv-456")
-assert.ok(normalStaffTask.description.includes("Причина: max_attempts"))
-assert.ok(normalStaffTask.description.includes("Тип заявки: after_hours"))
-assert.ok(normalStaffTask.description.includes("Телефон клиента: +70000000010"))
-assert.ok(normalStaffTask.description.includes("Попыток: 3"))
-assert.ok(normalStaffTask.description.includes("Время заявки (МСК):"))
-assert.equal(
-  normalStaffTask.description.includes("Звонок мог состояться"),
-  false,
-)
 
-const reportMissingStaffTask = buildStaffTask({
+const unlinkedPayload = buildCallbackPayload({
+  id: 702,
   reason: "client_chat_request",
   last_error: "report_missing",
   phone: "+70000000011",
-  event_datetime: "2026-12-25T10:00:00+03:00",
+  event_datetime: "1766500000",
+  contact_id: "",
+  conversation_id: "",
+})
+assert.equal(unlinkedPayload.reason, "report_missing")
+assert.equal(unlinkedPayload.attempts, 0)
+assert.equal(
+  unlinkedPayload.requestedAt,
+  new Date(1_766_500_000 * 1000).toISOString(),
+)
+assert.equal(unlinkedPayload.contactId, undefined)
+assert.equal(unlinkedPayload.conversationId, undefined)
+
+// Unreadable request time falls back to the row creation time
+assert.equal(
+  buildCallbackPayload({
+    id: 703,
+    event_datetime: "not-a-date",
+    createdAt: "2026-12-25T08:00:00.000Z",
+  }).requestedAt,
+  "2026-12-25T08:00:00.000Z",
+)
+
+// window_missed and a later max_attempts share one externalRequestId
+const missedPayload = buildCallbackPayload({
+  ...callbackRow,
+  taskReason: "window_missed",
+  last_error: "manager_no_answer",
   attempts: 1,
 })
-assert.ok(reportMissingStaffTask.description.includes("Причина: report_missing"))
-assert.ok(
-  reportMissingStaffTask.description.includes(
-    "Звонок мог состояться: проверьте журнал Novofon перед перезвоном.",
-  ),
+assert.equal(missedPayload.reason, "window_missed")
+assert.equal(
+  missedPayload.externalRequestId,
+  buildCallbackPayload(callbackRow).externalRequestId,
 )
+
+const taskErrorAlert = buildTaskErrorAlert(2)
+assert.ok(taskErrorAlert.includes("заявок: 2"))
+assert.equal(/\+?7\d{10}/.test(taskErrorAlert), false)
 
 // Wave B3: takeContractAlert fires once per hour and contains code/field, not a phone
 const alertState = {}

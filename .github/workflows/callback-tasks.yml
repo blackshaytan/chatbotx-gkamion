@@ -1,0 +1,139 @@
+name: Callback task checks
+
+on:
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: callback-tasks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  schema:
+    name: Review callback task migration without a database
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      draft: ${{ steps.generate.outputs.draft }}
+      ready: ${{ steps.generate.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: generate
+        working-directory: packages/database
+        run: |
+          if grep -qs taskCallbackModel src/schema/task.ts && ! compgen -G 'drizzle/*_task_callback/migration.sql' >/dev/null; then
+            pnpm make:migration task_callback
+            test -s drizzle/*_task_callback/migration.sql
+            test -s drizzle/*_task_callback/snapshot.json
+            echo "draft=true" >> "$GITHUB_OUTPUT"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "draft=false" >> "$GITHUB_OUTPUT"
+            if compgen -G 'drizzle/*_task_callback/migration.sql' >/dev/null; then
+              echo "ready=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "ready=false" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+          pnpm db:check-drift
+      - uses: actions/upload-artifact@v4
+        if: steps.generate.outputs.draft == 'true'
+        with:
+          name: task-callback-migration
+          path: packages/database/drizzle/*_task_callback/
+          if-no-files-found: error
+          retention-days: 14
+
+  unit:
+    name: Callback schema, services, API and worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Vitest passes when any one filter matches. Once a callback suite exists,
+      # it is required; a skipped or missing callback suite must not count as
+      # success. Until those files land, still run the moved gkamion tests.
+      - working-directory: packages/database
+        run: |
+          if compgen -G '__tests__/task-callback*.test.ts' >/dev/null; then
+            pnpm exec vitest run __tests__/task-callback
+          fi
+      - working-directory: packages/business
+        run: |
+          pnpm exec vitest run __tests__/gkamion
+          if compgen -G '__tests__/task/callback*.test.ts' >/dev/null; then
+            pnpm exec vitest run __tests__/task/callback
+          fi
+      - working-directory: apps/builder
+        run: |
+          pnpm exec vitest run __tests__/gkamion-cabinet-link.test.ts __tests__/gkamion-linked-cabinet.test.ts __tests__/gkamion-contact-orders.test.ts __tests__/gkamion-profile-enrichment.test.ts
+          if compgen -G '__tests__/tasks-callback*.test.ts*' >/dev/null; then
+            pnpm exec vitest run __tests__/tasks-callback
+          fi
+      - working-directory: apps/worker
+        run: |
+          if compgen -G '__tests__/task-callback*.test.ts' >/dev/null; then
+            pnpm exec vitest run __tests__/task-callback
+          fi
+
+  uniqueness:
+    needs: schema
+    if: needs.schema.outputs.ready == 'true'
+    name: Concurrent callback uniqueness on temporary PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        # The migration chain requires both TimescaleDB and pgvector.
+        image: timescale/timescaledb-ha:pg18-all
+        env:
+          POSTGRES_DB: chatbotx_task_test
+          POSTGRES_USER: task_test
+          POSTGRES_PASSWORD: ephemeral_test_only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U task_test -d chatbotx_task_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6.1.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Apply migrations and test only the disposable runner database
+        env:
+          DATABASE_URL: postgresql://task_test:ephemeral_test_only@127.0.0.1:${{ job.services.postgres.ports[5432] }}/chatbotx_task_test
+          DATABASE_DEBUG: "false"
+          RUN_TASK_TRANSITION_DB_TESTS: "1"
+        run: |
+          pnpm --filter @chatbotx.io/database db:migrate
+          pnpm --filter @chatbotx.io/business test:db task-callback.test.ts \
+            --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/task-callback.json"
+          # The suite skips by default. A skipped suite must never satisfy this job.
+          jq -e '.numPassedTests >= 1 and .numPassedTests == .numTotalTests' "$RUNNER_TEMP/task-callback.json"

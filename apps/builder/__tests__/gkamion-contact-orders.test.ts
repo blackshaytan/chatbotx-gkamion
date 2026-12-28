@@ -48,6 +48,12 @@ vi.mock("../src/features/contacts/lib/gkamion-cabinet", () => ({
   pickBestCustomer: (customers: { id?: number | string }[]) => customers[0],
 }))
 
+// Identity helpers re-export through the package index, which also loads the
+// cabinet module. Stub it so the real contact services are never imported.
+vi.mock("../../../packages/business/src/gkamion/cabinet", () => ({
+  rememberGkamionOrderHistoryLink: vi.fn(),
+  resolveGkamionCabinetLinkForContact: vi.fn(),
+}))
 const { listContactOrdersWithGkamion } = await import(
   "../src/features/contacts/lib/pull-gkamion-contact"
 )

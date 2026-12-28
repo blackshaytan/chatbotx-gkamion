@@ -9645,6 +9645,11 @@
         "unbound": "Not bound",
         "save": "Bind"
       }
+    },
+    "client": {
+      "title": "Cliente",
+      "phone": "Telefone",
+      "ambiguous": "Foram encontrados vários contactos"
     }
   }
 }
