@@ -65,7 +65,7 @@
     {
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "\n/**\n * Shared pickup-point schedule for Novofon callback workflows.\n * Times are Moscow wall clock. A missing table is a hard failure: callers\n * must not invent hours.\n */\n\nconst MOSCOW_OFFSET_MS = 3 * 60 * 60 * 1000\nconst MIN_REMAINING_MS = 30 * 60 * 1000\nconst MAX_DAYS = 400\nconst DEFAULT_PVZ_ID = \"konkovo\"\n\nconst pad = (value) => String(value).padStart(2, \"0\")\n\nconst moscowParts = (date) => {\n  const shifted = new Date(date.getTime() + MOSCOW_OFFSET_MS)\n  return {\n    year: shifted.getUTCFullYear(),\n    month: shifted.getUTCMonth() + 1,\n    day: shifted.getUTCDate(),\n    weekday: shifted.getUTCDay(),\n    hour: shifted.getUTCHours(),\n    minute: shifted.getUTCMinutes(),\n    second: shifted.getUTCSeconds(),\n  }\n}\n\nconst moscowDateKey = (date) => {\n  const parts = moscowParts(date)\n  return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`\n}\n\nconst moscowAt = (dateKey, hm) => {\n  const [year, month, day] = dateKey.split(\"-\").map(Number)\n  const [hour, minute] = String(hm).split(\":\").map(Number)\n  return new Date(\n    Date.UTC(year, month - 1, day, hour, minute, 0) - MOSCOW_OFFSET_MS,\n  )\n}\n\nconst addMoscowDays = (dateKey, days) => {\n  const start = moscowAt(dateKey, \"00:00\")\n  return moscowDateKey(new Date(start.getTime() + days * 24 * 60 * 60 * 1000))\n}\n\nconst HM_RE = /^(\\d{1,2}):(\\d{2})$/\n\nconst parseHm = (value) => {\n  const match = String(value || \"\").match(HM_RE)\n  if (!match) {\n    return null\n  }\n  return `${pad(Number(match[1]))}:${match[2]}`\n}\n\nconst truthyClosed = (value) =>\n  value === true || value === \"true\" || value === 1 || value === \"1\"\n\n/**\n * @param {Array<Record<string, unknown>>} rows\n * @param {string} [pvzId]\n */\nconst indexSchedule = (rows, pvzId = DEFAULT_PVZ_ID) => {\n  if (!Array.isArray(rows) || rows.length === 0) {\n    throw new Error(\"pvz_schedule is empty\")\n  }\n  const weekly = new Map()\n  const special = new Map()\n  for (const row of rows) {\n    if (String(row.pvz_id || DEFAULT_PVZ_ID) !== pvzId) {\n      continue\n    }\n    const date = row.date ? String(row.date).slice(0, 10) : \"\"\n    const closed = truthyClosed(row.closed)\n    const openFrom = parseHm(row.open_from)\n    const openUntil = parseHm(row.open_until)\n    const window =\n      closed || !openFrom || !openUntil ? null : [openFrom, openUntil]\n    if (date) {\n      special.set(date, window)\n      continue\n    }\n    const weekday = Number(row.weekday)\n    if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) {\n      throw new Error(\"pvz_schedule weekly row is missing weekday\")\n    }\n    weekly.set(weekday, window)\n  }\n  if (weekly.size === 0) {\n    throw new Error(\"pvz_schedule has no weekly rows\")\n  }\n  return { weekly, special }\n}\n\nconst workingDaysBetween = (index, from, to) => {\n  let count = 0\n  let key = moscowDateKey(from)\n  const end = moscowDateKey(to)\n  while (key < end) {\n    key = addMoscowDays(key, 1)\n    if (windowForDate(index, key)) {\n      count += 1\n    }\n  }\n  return count\n}\n\nconst windowForDate = (index, dateKey) => {\n  if (index.special.has(dateKey)) {\n    return index.special.get(dateKey)\n  }\n  const weekday = moscowParts(moscowAt(dateKey, \"12:00\")).weekday\n  if (!index.weekly.has(weekday)) {\n    return null\n  }\n  return index.weekly.get(weekday)\n}\n\nconst isOpenAt = (index, now) => {\n  const dateKey = moscowDateKey(now)\n  const window = windowForDate(index, dateKey)\n  if (!window) {\n    return false\n  }\n  const start = moscowAt(dateKey, window[0])\n  const end = moscowAt(dateKey, window[1])\n  return now >= start && now < end\n}\n\n/**\n * Next moment a call may start. If fewer than 30 minutes remain before close,\n * the call moves to the next working window.\n */\nconst nextCallWindow = (index, now) => {\n  const requestedAt = now\n  let cursor = now\n  let dateKey = moscowDateKey(cursor)\n  for (let i = 0; i < MAX_DAYS; i += 1) {\n    const window = windowForDate(index, dateKey)\n    if (window) {\n      const start = moscowAt(dateKey, window[0])\n      const end = moscowAt(dateKey, window[1])\n      const candidate = cursor > start ? cursor : start\n      if (\n        candidate < end &&\n        end.getTime() - candidate.getTime() >= MIN_REMAINING_MS\n      ) {\n        return {\n          openNow: isOpenAt(index, requestedAt),\n          callFrom: candidate,\n          callUntil: end,\n        }\n      }\n    }\n    dateKey = addMoscowDays(dateKey, 1)\n    cursor = moscowAt(dateKey, \"00:00\")\n  }\n  throw new Error(\"No working window found in pvz_schedule\")\n}\n\nconst toIsoMoscow = (date) => {\n  const parts = moscowParts(date)\n  return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}T${pad(parts.hour)}:${pad(parts.minute)}:${pad(parts.second)}+03:00`\n}\n\nconst DEFAULT_SCHEDULE_ROWS = [\n  {\n    pvz_id: \"konkovo\",\n    weekday: 1,\n    closed: false,\n    open_from: \"10:00\",\n    open_until: \"19:00\",\n  },\n  {\n    pvz_id: \"konkovo\",\n    weekday: 2,\n    closed: false,\n    open_from: \"10:00\",\n    open_until: \"19:00\",\n  },\n  {\n    pvz_id: \"konkovo\",\n    weekday: 3,\n    closed: false,\n    open_from: \"10:00\",\n    open_until: \"19:00\",\n  },\n  {\n    pvz_id: \"konkovo\",\n    weekday: 4,\n    closed: false,\n    open_from: \"10:00\",\n    open_until: \"19:00\",\n  },\n  {\n    pvz_id: \"konkovo\",\n    weekday: 5,\n    closed: false,\n    open_from: \"10:00\",\n    open_until: \"19:00\",\n  },\n  {\n    pvz_id: \"konkovo\",\n    weekday: 6,\n    closed: false,\n    open_from: \"12:00\",\n    open_until: \"16:00\",\n  },\n  {\n    pvz_id: \"konkovo\",\n    weekday: 0,\n    closed: true,\n    open_from: \"\",\n    open_until: \"\",\n  },\n  { pvz_id: \"konkovo\", date: \"2026-12-31\", closed: true },\n  { pvz_id: \"konkovo\", date: \"2027-01-01\", closed: true },\n  { pvz_id: \"konkovo\", date: \"2027-01-02\", closed: true },\n  { pvz_id: \"konkovo\", date: \"2027-01-03\", closed: true },\n  { pvz_id: \"konkovo\", date: \"2027-01-04\", closed: true },\n  {\n    pvz_id: \"konkovo\",\n    date: \"2027-01-05\",\n    closed: false,\n    open_from: \"12:00\",\n    open_until: \"16:00\",\n  },\n  {\n    pvz_id: \"konkovo\",\n    date: \"2027-01-06\",\n    closed: false,\n    open_from: \"12:00\",\n    open_until: \"16:00\",\n  },\n  { pvz_id: \"konkovo\", date: \"2027-01-07\", closed: true },\n  {\n    pvz_id: \"konkovo\",\n    date: \"2027-01-08\",\n    closed: false,\n    open_from: \"12:00\",\n    open_until: \"16:00\",\n  },\n  { pvz_id: \"konkovo\", date: \"2027-01-09\", closed: true },\n  { pvz_id: \"konkovo\", date: \"2027-01-10\", closed: true },\n]\n\n\n/**\n * Queue state machine for the inactive Novofon callback copies.\n * Novofon is not called here: tests inject report rows and call results.\n */\n\nconst ACTIVE_STATUSES = new Set([\"pending\", \"calling\", \"verifying\"])\nconst MAX_ATTEMPTS = 3\nconst CALLING_STALE_MS = 15 * 60 * 1000\nconst MANAGER_RETRY_MS = 10 * 60 * 1000\nconst CLIENT_RETRY_MS = 60 * 60 * 1000\nconst CONTRACT_RETRY_MS = 30 * 60 * 1000\nconst CONTRACT_ALERT_INTERVAL_MS = 60 * 60 * 1000\nconst VERIFY_DEADLINE_MS = 30 * 60 * 1000\nconst TWO_WORKING_DAYS = 2\nconst EPOCH_RE = /^\\d{9,13}$/\nconst EPOCH_MS_FLOOR = 1e11\n// Novofon mnemonics meaning our request or account is wrong, so another attempt\n// cannot succeed until someone fixes it. Errors caused by one client's data\n// (blacklist, own number, TTS text) are deliberately absent.\nconst CONTRACT_ERROR_CODES = new Set([\n  \"data_type_error\",\n  \"invalid_parameter_value\",\n  \"invalid_parameters_combination\",\n  \"required_parameter_missed\",\n  \"unexpected_parameters\",\n  \"invalid_request\",\n  \"parse_error\",\n  \"method_not_found\",\n  \"media_file_not_found\",\n  \"scenario_not_found\",\n  \"employee_not_found\",\n  \"no_active_phone_number\",\n  \"virtual_phone_number_not_found\",\n  \"access_token_expired\",\n  \"access_token_blocked\",\n  \"access_token_invalid\",\n  \"auth_error\",\n  \"ip_not_whitelisted\",\n  \"forbidden\",\n  \"component_disabled\",\n  \"account_inactive\",\n])\n\nconst parseTime = (value) => {\n  if (value === null || value === undefined || value === \"\") {\n    return null\n  }\n  let input = value\n  if (EPOCH_RE.test(String(value))) {\n    const epoch = Number(value)\n    input = epoch < EPOCH_MS_FLOOR ? epoch * 1000 : epoch\n  }\n  const date = input instanceof Date ? input : new Date(input)\n  return Number.isNaN(date.getTime()) ? null : date\n}\n\nconst importanceRank = (value) => {\n  if (value === \"urgent\") {\n    return 0\n  }\n  if (value === \"high\") {\n    return 1\n  }\n  return 2\n}\n\nconst sortQueue = (rows) =>\n  [...rows].sort((left, right) => {\n    const rank =\n      importanceRank(left.importance) - importanceRank(right.importance)\n    if (rank !== 0) {\n      return rank\n    }\n    return String(left.event_datetime || \"\").localeCompare(\n      String(right.event_datetime || \"\"),\n    )\n  })\n\nconst findActiveByRequestId = (rows, requestId) =>\n  rows.find(\n    (row) =>\n      row.request_id === requestId && ACTIVE_STATUSES.has(String(row.status)),\n  )\n\nconst findActiveByPhone = (rows, phone) =>\n  rows.find(\n    (row) => row.phone === phone && ACTIVE_STATUSES.has(String(row.status)),\n  )\n\nconst acceptChatRequest = ({\n  secretOk,\n  requestId,\n  phone,\n  briefing,\n  importance,\n  conversationId,\n  contactId,\n  existingRows,\n  window,\n  now,\n  newRequestAllowed = true,\n}) => {\n  if (!secretOk) {\n    return { httpStatus: 401, body: { ok: false, error: \"unauthorized\" } }\n  }\n  if (!window) {\n    return { httpStatus: 503, body: { ok: false, error: \"unavailable\" } }\n  }\n  const byRequest = findActiveByRequestId(existingRows, requestId)\n  const byPhone = findActiveByPhone(existingRows, phone)\n  const current = byRequest || byPhone\n  if (current) {\n    const patch =\n      current.status === \"pending\"\n        ? {\n            briefing,\n            importance,\n            conversation_id: conversationId,\n            contact_id: contactId,\n          }\n        : {}\n    return {\n      httpStatus: 200,\n      body: {\n        status: \"alreadyQueued\",\n        openNow: window.openNow,\n        callFrom:\n          current.callback_not_before || current.call_from || window.callFrom,\n        callUntil: current.call_until || window.callUntil,\n      },\n      update: { ...current, ...patch },\n    }\n  }\n  if (!newRequestAllowed) {\n    return { httpStatus: 429, body: { ok: false, error: \"unavailable\" } }\n  }\n  return {\n    httpStatus: 200,\n    body: {\n      status: \"queued\",\n      openNow: window.openNow,\n      callFrom: window.callFrom,\n      callUntil: window.callUntil,\n    },\n    insert: {\n      request_id: requestId,\n      phone,\n      reason: \"client_chat_request\",\n      briefing,\n      importance,\n      conversation_id: conversationId,\n      contact_id: contactId,\n      status: \"pending\",\n      attempts: 0,\n      callback_not_before: window.callFrom,\n      call_until: window.callUntil,\n      event_datetime: now.toISOString(),\n    },\n  }\n}\n\nconst claimPending = (row) => {\n  if (row.status !== \"pending\") {\n    return null\n  }\n  return { ...row, status: \"calling\" }\n}\n\nconst toErrorToken = (value) =>\n  String(value || \"\")\n    .replace(/[^A-Za-z0-9_.-]/g, \"\")\n    .slice(0, 64)\n\n// Code and field name only: Novofon error values may carry client data.\nconst describeError = ({ error, errorCode, errorField }) => {\n  const code = toErrorToken(errorCode)\n  if (!code) {\n    return error || \"novofon_error\"\n  }\n  const field = toErrorToken(errorField)\n  return field ? `${code}:${field}` : code\n}\n\n// A rejected `contact` is that client's bad number, except a wrong JSON type.\nconst isContractError = ({ errorCode, errorField }) =>\n  CONTRACT_ERROR_CODES.has(errorCode) &&\n  (errorField !== \"contact\" || errorCode === \"data_type_error\")\n\n// Returns the alert text at most once per hour, otherwise an empty string.\nconst takeContractAlert = (state, result, now) => {\n  if (!isContractError(result)) {\n    return \"\"\n  }\n  const lastAlertAt = Number(state.lastContractAlertAt || 0)\n  if (now.getTime() - lastAlertAt < CONTRACT_ALERT_INTERVAL_MS) {\n    return \"\"\n  }\n  state.lastContractAlertAt = now.getTime()\n  return `Очередь обратных звонков: Novofon отклоняет запросы, ошибка ${describeError(result)}. Заявки остаются в очереди.`\n}\n\nconst applyCallResult = (row, result, now) => {\n  const previousAttempts = Number(row.attempts || 0)\n  const attempts = previousAttempts + 1\n  if (result.error || !result.callSessionId) {\n    if (isContractError(result)) {\n      return {\n        ...row,\n        status: \"pending\",\n        attempts: previousAttempts,\n        last_error: describeError(result),\n        next_attempt_at: new Date(\n          now.getTime() + CONTRACT_RETRY_MS,\n        ).toISOString(),\n      }\n    }\n    if (attempts >= MAX_ATTEMPTS) {\n      return {\n        ...row,\n        status: \"task_pending\",\n        attempts,\n        last_error: describeError(result),\n      }\n    }\n    return {\n      ...row,\n      status: \"pending\",\n      attempts,\n      last_error: describeError(result),\n      next_attempt_at: new Date(now.getTime() + MANAGER_RETRY_MS).toISOString(),\n    }\n  }\n  return {\n    ...row,\n    status: \"verifying\",\n    attempts,\n    call_session_id: result.callSessionId,\n    employee_id: result.employeeId || row.employee_id || null,\n    last_error: null,\n    next_attempt_at: new Date(now.getTime() + VERIFY_DEADLINE_MS).toISOString(),\n  }\n}\n\nconst reportTalked = (report) =>\n  Boolean(\n    report &&\n      (report.is_talked ||\n        (Array.isArray(report.employees) &&\n          report.employees.some((employee) => employee.is_talked))),\n  )\n\nconst reportManagerAnswered = (report) =>\n  Boolean(\n    report &&\n      Array.isArray(report.employees) &&\n      report.employees.some((employee) => employee.is_answered),\n  )\n\n// While `verifying`, next_attempt_at is the deadline for the report to appear.\nconst awaitReport = (row, now) => {\n  const deadline = parseTime(row.next_attempt_at)\n  if (!deadline) {\n    return {\n      ...row,\n      status: \"verifying\",\n      next_attempt_at: new Date(\n        now.getTime() + VERIFY_DEADLINE_MS,\n      ).toISOString(),\n    }\n  }\n  if (now < deadline) {\n    return { ...row, status: \"verifying\" }\n  }\n  // The call may have happened: never redial automatically, staff checks it.\n  return { ...row, status: \"task_pending\", last_error: \"report_missing\" }\n}\n\n// Retries reuse request_id, so it is only a fallback for rows without a session id.\n// Legacy webhook rows have no request_id: Start Call sends `cb-<id>` as external_id.\nconst reportExternalId = (row) => {\n  const requestId = String(row?.request_id || \"\")\n  if (requestId) {\n    return requestId\n  }\n  if (row?.id === undefined || row?.id === null || String(row.id) === \"\") {\n    return \"\"\n  }\n  return `cb-${row.id}`\n}\n\nconst matchReport = (reports, row) => {\n  const data = reports?.data || reports\n  const list = Array.isArray(data) ? data : []\n  const sessionId = String(row?.call_session_id || \"\")\n  const externalId = reportExternalId(row)\n  return (\n    list.find((item) =>\n      sessionId\n        ? String(item.call_session_id || item.id || \"\") === sessionId\n        : externalId !== \"\" && String(item.call_api_external_id || \"\") === externalId,\n    ) || null\n  )\n}\n\nconst verifyCall = (row, report, now, nextWindow) => {\n  if (!report) {\n    return awaitReport(row, now)\n  }\n  if (reportTalked(report)) {\n    const talked = (report.employees || []).find(\n      (employee) => employee.is_talked,\n    )\n    const answered = (report.employees || []).find(\n      (employee) => employee.is_answered,\n    )\n    return {\n      ...row,\n      status: \"done\",\n      employee_id:\n        report.first_talked_employee_id ||\n        talked?.employee_id ||\n        answered?.employee_id ||\n        row.employee_id ||\n        null,\n    }\n  }\n  if (report && !report.finish_time) {\n    return { ...row, status: \"verifying\" }\n  }\n  const attempts = Number(row.attempts || 0)\n  if (attempts >= MAX_ATTEMPTS) {\n    return { ...row, status: \"task_pending\", last_error: \"max_attempts\" }\n  }\n  // Scenario calls ring the manager first, so an unanswered employee leg\n  // means the group missed the call.\n  const managerMissed = !reportManagerAnswered(report)\n  const delay = managerMissed ? MANAGER_RETRY_MS : CLIENT_RETRY_MS\n  const retryAt = new Date(now.getTime() + delay)\n  const notBefore =\n    nextWindow && retryAt < nextWindow.callFrom ? nextWindow.callFrom : retryAt\n  const callUntil = nextWindow?.callUntil\n    ? nextWindow.callUntil\n    : row.call_until\n  return {\n    ...row,\n    status: \"pending\",\n    last_error: managerMissed ? \"manager_no_answer\" : \"client_no_answer\",\n    next_attempt_at: notBefore.toISOString(),\n    callback_not_before: notBefore.toISOString(),\n    call_until: callUntil instanceof Date ? callUntil.toISOString() : callUntil,\n  }\n}\n\nconst inspectCalling = (row, now) => {\n  const started = parseTime(row.updatedAt || row.event_datetime)\n  if (row.status !== \"calling\" || row.call_session_id) {\n    return { action: \"none\", row }\n  }\n  if (started && now.getTime() - started.getTime() > CALLING_STALE_MS) {\n    return {\n      action: \"task\",\n      row: { ...row, last_error: \"calling_without_session\" },\n    }\n  }\n  return { action: \"wait\", row }\n}\n\nconst isExpired = (row, now, workingDaysBetween) => {\n  const created = parseTime(row.event_datetime)\n  if (!created) {\n    return false\n  }\n  return workingDaysBetween(created, now) > TWO_WORKING_DAYS\n}\n\n// Body of `tasks.createCallback`. Carries the client phone: send it to ChatbotX\n// only, never to alerts or logs. The key depends on the row id alone, so every\n// report about one request updates the same task.\nconst buildCallbackPayload = (row) => {\n  const requestedAt =\n    parseTime(row.event_datetime) || parseTime(row.createdAt) || new Date()\n  return {\n    externalRequestId: `novofon-callback:${row.id}`,\n    phone: String(row.phone || \"\"),\n    reason: row.taskReason || row.last_error || \"unknown\",\n    requestType: row.reason,\n    requestedAt: requestedAt.toISOString(),\n    attempts: Number(row.attempts || 0),\n    contactId: row.contact_id || undefined,\n    conversationId: row.conversation_id || undefined,\n  }\n}\n\n// Takes a count only: failed items and API errors may carry the client phone.\nconst buildTaskErrorAlert = (count) =>\n  `Очередь обратных звонков: ChatbotX не создал задачи менеджеру (заявок: ${count}). Повторим при следующем запуске.`\n\n\n\nconst webhook = $('Novofon Callback Webhook').first().json;\nconst headers = webhook.headers || {};\nconst body = webhook.body || webhook;\nconst query = webhook.query || {};\nconst reason = String(body.reason || query.reason || webhook.reason || '');\nconst rawPhone = String(body.phone || query.phone || webhook.phone || '');\nconst phoneDigits = rawPhone.replace(/\\D/g, '');\nconst phone = phoneDigits.startsWith('8') && phoneDigits.length === 11 ? ('7' + phoneDigits.slice(1)) : phoneDigits;\nconst auth = String(headers.authorization || headers.Authorization || '');\nconst secret = String($env.MANAGER_CALLBACK_SECRET || '');\nconst secretOk = Boolean(secret) && auth === ('Bearer ' + secret);\n\nif (reason !== 'client_chat_request') {\n  const allowed = reason === 'after_hours' || reason === 'operators_no_answer';\n  if (!allowed || !phone) {\n    return [{ json: { httpStatus: 400, response: { ok: false, error: 'phone and reason (after_hours|operators_no_answer) are required' }, store: false } }];\n  }\n  return [{ json: {\n    passthrough: true,\n    store: true,\n    storeAction: 'insert',\n    httpStatus: 200,\n    insert: {\n      phone,\n      event_datetime: body.datetime || webhook.datetime || new Date().toISOString(),\n      reason,\n      callback_not_before: body.callback_not_before || query.callback_not_before || '',\n      status: 'pending',\n    },\n    response: { ok: true },\n  } }];\n}\n\nlet window;\ntry {\n  const rows = $('Read PVZ Schedule').all().map((item) => item.json);\n  const index = indexSchedule(rows);\n  const computed = nextCallWindow(index, new Date());\n  window = {\n    openNow: computed.openNow,\n    callFrom: toIsoMoscow(computed.callFrom),\n    callUntil: toIsoMoscow(computed.callUntil),\n  };\n} catch (err) {\n  return [{ json: { httpStatus: 503, response: { ok: false, error: 'unavailable' }, store: false } }];\n}\n\nconst accepted = acceptChatRequest({\n  secretOk,\n  requestId: String(body.request_id || ''),\n  phone,\n  briefing: String(body.briefing || ''),\n  importance: String(body.importance || 'normal'),\n  conversationId: String(body.conversation_id || ''),\n  contactId: String(body.contact_id || ''),\n  existingRows: [...new Map($('Read Active Callbacks').all().map((item) => item.json).filter((row) => row && row.id).map((row) => [row.id, row])).values()],\n  window,\n  now: new Date(),\n  newRequestAllowed: body.new_request_allowed !== false && body.new_request_allowed !== 'false',\n});\nconst storeAction = accepted.update ? 'update' : accepted.insert ? 'insert' : 'none';\nreturn [{ json: { ...accepted, store: accepted.httpStatus === 200 && storeAction !== 'none', storeAction, response: accepted.body } }];\n"
+        "jsCode": "\n/**\n * Shared pickup-point schedule for Novofon callback workflows.\n * Times are Moscow wall clock. A missing table is a hard failure: callers\n * must not invent hours.\n */\n\nconst MOSCOW_OFFSET_MS = 3 * 60 * 60 * 1000\nconst MIN_REMAINING_MS = 30 * 60 * 1000\nconst MAX_DAYS = 400\nconst DEFAULT_PVZ_ID = \"konkovo\"\n\nconst pad = (value) => String(value).padStart(2, \"0\")\n\nconst moscowParts = (date) => {\n  const shifted = new Date(date.getTime() + MOSCOW_OFFSET_MS)\n  return {\n    year: shifted.getUTCFullYear(),\n    month: shifted.getUTCMonth() + 1,\n    day: shifted.getUTCDate(),\n    weekday: shifted.getUTCDay(),\n    hour: shifted.getUTCHours(),\n    minute: shifted.getUTCMinutes(),\n    second: shifted.getUTCSeconds(),\n  }\n}\n\nconst moscowDateKey = (date) => {\n  const parts = moscowParts(date)\n  return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`\n}\n\nconst moscowAt = (dateKey, hm) => {\n  const [year, month, day] = dateKey.split(\"-\").map(Number)\n  const [hour, minute] = String(hm).split(\":\").map(Number)\n  return new Date(\n    Date.UTC(year, month - 1, day, hour, minute, 0) - MOSCOW_OFFSET_MS,\n  )\n}\n\nconst addMoscowDays = (dateKey, days) => {\n  const start = moscowAt(dateKey, \"00:00\")\n  return moscowDateKey(new Date(start.getTime() + days * 24 * 60 * 60 * 1000))\n}\n\nconst HM_RE = /^(\\d{1,2}):(\\d{2})$/\n\nconst parseHm = (value) => {\n  const match = String(value || \"\").match(HM_RE)\n  if (!match) {\n    return null\n  }\n  return `${pad(Number(match[1]))}:${match[2]}`\n}\n\nconst truthyClosed = (value) =>\n  value === true || value === \"true\" || value === 1 || value === \"1\"\n\n/**\n * @param {Array<Record<string, unknown>>} rows\n * @param {string} [pvzId]\n */\nconst indexSchedule = (rows, pvzId = DEFAULT_PVZ_ID) => {\n  if (!Array.isArray(rows) || rows.length === 0) {\n    throw new Error(\"pvz_schedule is empty\")\n  }\n  const weekly = new Map()\n  const special = new Map()\n  for (const row of rows) {\n    if (String(row.pvz_id || DEFAULT_PVZ_ID) !== pvzId) {\n      continue\n    }\n    const date = row.date ? String(row.date).slice(0, 10) : \"\"\n    const closed = truthyClosed(row.closed)\n    const openFrom = parseHm(row.open_from)\n    const openUntil = parseHm(row.open_until)\n    const window =\n      closed || !openFrom || !openUntil ? null : [openFrom, openUntil]\n    if (date) {\n      special.set(date, window)\n      continue\n    }\n    const weekday = Number(row.weekday)\n    if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) {\n      throw new Error(\"pvz_schedule weekly row is missing weekday\")\n    }\n    weekly.set(weekday, window)\n  }\n  if (weekly.size === 0) {\n    throw new Error(\"pvz_schedule has no weekly rows\")\n  }\n  return { weekly, special }\n}\n\nconst workingDaysBetween = (index, from, to) => {\n  let count = 0\n  let key = moscowDateKey(from)\n  const end = moscowDateKey(to)\n  while (key < end) {\n    key = addMoscowDays(key, 1)\n    if (windowForDate(index, key)) {\n      count += 1\n    }\n  }\n  return count\n}\n\nconst windowForDate = (index, dateKey) => {\n  if (index.special.has(dateKey)) {\n    return index.special.get(dateKey)\n  }\n  const weekday = moscowParts(moscowAt(dateKey, \"12:00\")).weekday\n  if (!index.weekly.has(weekday)) {\n    return null\n  }\n  return index.weekly.get(weekday)\n}\n\nconst isOpenAt = (index, now) => {\n  const dateKey = moscowDateKey(now)\n  const window = windowForDate(index, dateKey)\n  if (!window) {\n    return false\n  }\n  const start = moscowAt(dateKey, window[0])\n  const end = moscowAt(dateKey, window[1])\n  return now >= start && now < end\n}\n\n/**\n * Next moment a call may start. If fewer than 30 minutes remain before close,\n * the call moves to the next working window.\n */\nconst nextCallWindow = (index, now) => {\n  const requestedAt = now\n  let cursor = now\n  let dateKey = moscowDateKey(cursor)\n  for (let i = 0; i < MAX_DAYS; i += 1) {\n    const window = windowForDate(index, dateKey)\n    if (window) {\n      const start = moscowAt(dateKey, window[0])\n      const end = moscowAt(dateKey, window[1])\n      const candidate = cursor > start ? cursor : start\n      if (\n        candidate < end &&\n        end.getTime() - candidate.getTime() >= MIN_REMAINING_MS\n      ) {\n        return {\n          openNow: isOpenAt(index, requestedAt),\n          callFrom: candidate,\n          callUntil: end,\n        }\n      }\n    }\n    dateKey = addMoscowDays(dateKey, 1)\n    cursor = moscowAt(dateKey, \"00:00\")\n  }\n  throw new Error(\"No working window found in pvz_schedule\")\n}\n\nconst toIsoMoscow = (date) => {\n  const parts = moscowParts(date)\n  return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}T${pad(parts.hour)}:${pad(parts.minute)}:${pad(parts.second)}+03:00`\n}\n\nconst DEFAULT_SCHEDULE_ROWS = [\n  {\n    pvz_id: \"konkovo\",\n    weekday: 1,\n    closed: false,\n    open_from: \"10:00\",\n    open_until: \"19:00\",\n  },\n  {\n    pvz_id: \"konkovo\",\n    weekday: 2,\n    closed: false,\n    open_from: \"10:00\",\n    open_until: \"19:00\",\n  },\n  {\n    pvz_id: \"konkovo\",\n    weekday: 3,\n    closed: false,\n    open_from: \"10:00\",\n    open_until: \"19:00\",\n  },\n  {\n    pvz_id: \"konkovo\",\n    weekday: 4,\n    closed: false,\n    open_from: \"10:00\",\n    open_until: \"19:00\",\n  },\n  {\n    pvz_id: \"konkovo\",\n    weekday: 5,\n    closed: false,\n    open_from: \"10:00\",\n    open_until: \"19:00\",\n  },\n  {\n    pvz_id: \"konkovo\",\n    weekday: 6,\n    closed: false,\n    open_from: \"12:00\",\n    open_until: \"16:00\",\n  },\n  {\n    pvz_id: \"konkovo\",\n    weekday: 0,\n    closed: true,\n    open_from: \"\",\n    open_until: \"\",\n  },\n  { pvz_id: \"konkovo\", date: \"2026-12-31\", closed: true },\n  { pvz_id: \"konkovo\", date: \"2027-01-01\", closed: true },\n  { pvz_id: \"konkovo\", date: \"2027-01-02\", closed: true },\n  { pvz_id: \"konkovo\", date: \"2027-01-03\", closed: true },\n  { pvz_id: \"konkovo\", date: \"2027-01-04\", closed: true },\n  {\n    pvz_id: \"konkovo\",\n    date: \"2027-01-05\",\n    closed: false,\n    open_from: \"12:00\",\n    open_until: \"16:00\",\n  },\n  {\n    pvz_id: \"konkovo\",\n    date: \"2027-01-06\",\n    closed: false,\n    open_from: \"12:00\",\n    open_until: \"16:00\",\n  },\n  { pvz_id: \"konkovo\", date: \"2027-01-07\", closed: true },\n  {\n    pvz_id: \"konkovo\",\n    date: \"2027-01-08\",\n    closed: false,\n    open_from: \"12:00\",\n    open_until: \"16:00\",\n  },\n  { pvz_id: \"konkovo\", date: \"2027-01-09\", closed: true },\n  { pvz_id: \"konkovo\", date: \"2027-01-10\", closed: true },\n]\n\n\n/**\n * Queue state machine for the inactive Novofon callback copies.\n * Novofon is not called here: tests inject report rows and call results.\n */\n\nconst ACTIVE_STATUSES = new Set([\"pending\", \"calling\", \"verifying\"])\n// A miss without a stable session id: stored and merged, never dialed until a\n// report confirms the session.\nconst UNCONFIRMED_STATUS = \"unconfirmed\"\n// A possible conversation that staff must check: never dialed, no task.\nconst REVIEW_STATUS = \"review\"\n// `task_pending` and `review` are outside on purpose: they must not block a new\n// request.\nconst OPEN_STATUSES = new Set([...ACTIVE_STATUSES, UNCONFIRMED_STATUS])\nconst CLOSABLE_STATUSES = new Set([\n  ...OPEN_STATUSES,\n  \"task_pending\",\n  REVIEW_STATUS,\n])\nconst TALK_CLOSE_REASONS = new Set([\n  \"inbound_talk\",\n  \"callback_talk\",\n  \"manual_talk\",\n])\nconst CHAT_REASON = \"client_chat_request\"\n// Novofon report times carry no offset and are Moscow time.\nconst REPORT_TIME_RE = /^(\\d{4}-\\d{2}-\\d{2})[ T](\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?)$/\nconst MAX_ATTEMPTS = 3\nconst CALLING_STALE_MS = 15 * 60 * 1000\nconst MANAGER_RETRY_MS = 10 * 60 * 1000\nconst CLIENT_RETRY_MS = 60 * 60 * 1000\nconst CONTRACT_RETRY_MS = 30 * 60 * 1000\nconst CONTRACT_ALERT_INTERVAL_MS = 60 * 60 * 1000\nconst VERIFY_DEADLINE_MS = 30 * 60 * 1000\nconst TWO_WORKING_DAYS = 2\nconst EPOCH_RE = /^\\d{9,13}$/\nconst EPOCH_MS_FLOOR = 1e11\n// Novofon mnemonics meaning our request or account is wrong, so another attempt\n// cannot succeed until someone fixes it. Errors caused by one client's data\n// (blacklist, own number, TTS text) are deliberately absent.\nconst CONTRACT_ERROR_CODES = new Set([\n  \"data_type_error\",\n  \"invalid_parameter_value\",\n  \"invalid_parameters_combination\",\n  \"required_parameter_missed\",\n  \"unexpected_parameters\",\n  \"invalid_request\",\n  \"parse_error\",\n  \"method_not_found\",\n  \"media_file_not_found\",\n  \"scenario_not_found\",\n  \"employee_not_found\",\n  \"no_active_phone_number\",\n  \"virtual_phone_number_not_found\",\n  \"access_token_expired\",\n  \"access_token_blocked\",\n  \"access_token_invalid\",\n  \"auth_error\",\n  \"ip_not_whitelisted\",\n  \"forbidden\",\n  \"component_disabled\",\n  \"account_inactive\",\n])\n\nconst parseTime = (value) => {\n  if (value === null || value === undefined || value === \"\") {\n    return null\n  }\n  let input = value\n  if (EPOCH_RE.test(String(value))) {\n    const epoch = Number(value)\n    input = epoch < EPOCH_MS_FLOOR ? epoch * 1000 : epoch\n  }\n  const date = input instanceof Date ? input : new Date(input)\n  return Number.isNaN(date.getTime()) ? null : date\n}\n\n// `parseTime` that reads a string without an offset as Moscow, not server time.\nconst parseMoscowTime = (value) =>\n  parseTime(\n    typeof value === \"string\"\n      ? value.replace(REPORT_TIME_RE, \"$1T$2+03:00\")\n      : value,\n  )\n\nconst toUtcIso = (value) => parseMoscowTime(value)?.toISOString() ?? null\n\n// Unreadable or missing times sort first.\nconst timeValue = (value) => parseMoscowTime(value)?.getTime() ?? 0\n\n// `pick` is Math.min or Math.max; unreadable values are ignored.\nconst pickTime = (pick, values) => {\n  const times = values\n    .map(parseMoscowTime)\n    .filter(Boolean)\n    .map((date) => date.getTime())\n  return times.length > 0 ? new Date(pick(...times)).toISOString() : null\n}\n\nconst normalizePhone = (value) => {\n  const digits = String(value ?? \"\").replace(/\\D/g, \"\")\n  return digits.length === 11 && digits.startsWith(\"8\")\n    ? `7${digits.slice(1)}`\n    : digits\n}\n\nconst rowVersion = (row) => Number(row?.version || 0)\n\n// Every change of a request goes through here so that it bumps the version.\nconst changeRequest = (row, patch) => {\n  const next = { ...row, ...patch }\n  const changed = Object.keys(patch).some((key) => row[key] !== next[key])\n  return changed ? { ...next, version: rowVersion(row) + 1 } : next\n}\n\n// Guard for closing a request or creating its task from an earlier read.\nconst isCurrentVersion = (row, expectedVersion) =>\n  Boolean(row) &&\n  expectedVersion !== undefined &&\n  expectedVersion !== null &&\n  expectedVersion !== \"\" &&\n  rowVersion(row) === Number(expectedVersion)\n\n// Latest moment the client asked for us: a talk before it does not serve them.\nconst lastAppealAt = (row) =>\n  pickTime(Math.max, [row.event_datetime, row.last_miss_at, row.briefing_at])\n\n// Returns the closed row, or null when the talk may not close this version.\nconst closeRequest = ({\n  row,\n  expectedVersion,\n  closedAt,\n  sessionId,\n  reason,\n}) => {\n  const talkAt = parseMoscowTime(closedAt)\n  if (\n    !(\n      talkAt &&\n      TALK_CLOSE_REASONS.has(reason) &&\n      isCurrentVersion(row, expectedVersion) &&\n      CLOSABLE_STATUSES.has(String(row.status))\n    )\n  ) {\n    return null\n  }\n  if (talkAt.getTime() < timeValue(lastAppealAt(row))) {\n    return null\n  }\n  return changeRequest(row, {\n    status: \"done\",\n    closed_at: talkAt.toISOString(),\n    closed_session_id: String(sessionId ?? \"\"),\n    closed_reason: reason,\n  })\n}\n\n// Identity of an incoming appeal, separate from the dial attempt's\n// call_session_id. A provisional key holds the phone: never log it.\nconst buildEvent = ({\n  sessionId,\n  requestId,\n  phone,\n  reason,\n  occurredAt,\n  now,\n}) => {\n  const session = String(sessionId ?? \"\").trim()\n  const request = String(requestId ?? \"\").trim()\n  const eventPhone = normalizePhone(phone)\n  const at = toUtcIso(occurredAt) || now.toISOString()\n  const stableKey =\n    reason === CHAT_REASON\n      ? request && `chat:${request}`\n      : session && `novofon:${session}`\n  return {\n    event_key: stableKey || `provisional:${eventPhone}:${Date.parse(at)}`,\n    status: stableKey ? \"confirmed\" : UNCONFIRMED_STATUS,\n    session_id: session,\n    request_id: request,\n    phone: eventPhone,\n    reason,\n    occurred_at: at,\n  }\n}\n\n// A chat request has no miss until one is merged into it. Rows written before\n// the miss columns existed count as one miss at event_datetime.\nconst missStats = (row) => {\n  if (row.reason === CHAT_REASON && !row.first_miss_at) {\n    return { first: null, last: null, count: 0 }\n  }\n  return {\n    first: row.first_miss_at || row.event_datetime,\n    last: row.last_miss_at || row.event_datetime,\n    count: Number(row.miss_count || 1),\n  }\n}\n\nconst mergeMiss = (row, event) => {\n  const stats = missStats(row)\n  // Confirming a provisional row does not add a miss: it is the same call.\n  const confirms = row.status === UNCONFIRMED_STATUS\n  const lastMissAt = pickTime(Math.max, [stats.last, event.occurred_at])\n  return changeRequest(row, {\n    status: confirms ? \"pending\" : row.status,\n    first_miss_at: pickTime(Math.min, [stats.first, event.occurred_at]),\n    last_miss_at: lastMissAt,\n    miss_count: confirms ? stats.count : stats.count + 1,\n    inbound_session_id:\n      lastMissAt === event.occurred_at\n        ? event.session_id\n        : row.inbound_session_id || event.session_id,\n  })\n}\n\nconst buildMissRow = (event, callbackNotBefore) => ({\n  phone: event.phone,\n  reason: event.reason,\n  event_datetime: event.occurred_at,\n  callback_not_before: callbackNotBefore,\n  status:\n    event.status === UNCONFIRMED_STATUS ? UNCONFIRMED_STATUS : \"pending\",\n  attempts: 0,\n  version: 1,\n  first_miss_at: event.occurred_at,\n  last_miss_at: event.occurred_at,\n  miss_count: 1,\n  inbound_session_id: event.session_id,\n})\n\n/**\n * Decides what one missed call (from `buildEvent`) does to the queue. `talk` is\n * the latest confirmed conversation with this phone: `{ at, sessionId, reason }`.\n * The caller stores the event unless `duplicate` or `rejected`, then applies\n * `close` before `insert`/`update`. `update` is guarded by the version it read.\n */\nconst registerMiss = ({\n  event,\n  knownEventKeys = [],\n  rows = [],\n  talk = null,\n  callbackNotBefore = \"\",\n}) => {\n  const isRepeat =\n    new Set(knownEventKeys).has(event.event_key) ||\n    (event.session_id !== \"\" &&\n      rows.some(\n        (row) => String(row.inbound_session_id || \"\") === event.session_id,\n      ))\n  if (isRepeat) {\n    return { action: \"duplicate\" }\n  }\n  if (!event.phone) {\n    return { action: \"rejected\" }\n  }\n  const samePhone = rows.filter(\n    (row) => normalizePhone(row.phone) === event.phone,\n  )\n  const open =\n    samePhone.find((row) => ACTIVE_STATUSES.has(String(row.status))) ||\n    samePhone.find((row) => row.status === UNCONFIRMED_STATUS)\n  const close =\n    open && talk\n      ? closeRequest({\n          row: open,\n          expectedVersion: rowVersion(open),\n          closedAt: talk.at,\n          sessionId: talk.sessionId,\n          reason: talk.reason,\n        })\n      : null\n  const servedUntil = pickTime(Math.max, [\n    talk?.at,\n    ...samePhone\n      .filter((row) => TALK_CLOSE_REASONS.has(row.closed_reason))\n      .map((row) => row.closed_at),\n  ])\n  // A late report about a miss that a conversation already served.\n  if (servedUntil && timeValue(event.occurred_at) <= timeValue(servedUntil)) {\n    return { action: \"served\", close }\n  }\n  if (!open || close) {\n    return {\n      action: \"insert\",\n      close,\n      insert: buildMissRow(event, callbackNotBefore),\n    }\n  }\n  // An unconfirmed event may repeat a counted session: leave the counters.\n  if (event.status === UNCONFIRMED_STATUS) {\n    return { action: \"deferred\" }\n  }\n  return { action: \"update\", update: mergeMiss(open, event) }\n}\n\nconst importanceRank = (value) => {\n  if (value === \"urgent\") {\n    return 0\n  }\n  if (value === \"high\") {\n    return 1\n  }\n  return 2\n}\n\nconst sortQueue = (rows) =>\n  [...rows].sort((left, right) => {\n    const rank =\n      importanceRank(left.importance) - importanceRank(right.importance)\n    if (rank !== 0) {\n      return rank\n    }\n    return timeValue(left.event_datetime) - timeValue(right.event_datetime)\n  })\n\nconst findActiveByRequestId = (rows, requestId) =>\n  rows.find(\n    (row) =>\n      row.request_id === requestId && ACTIVE_STATUSES.has(String(row.status)),\n  )\n\nconst findActiveByPhone = (rows, phone) =>\n  rows.find(\n    (row) => row.phone === phone && ACTIVE_STATUSES.has(String(row.status)),\n  )\n\nconst acceptChatRequest = ({\n  secretOk,\n  requestId,\n  phone,\n  briefing,\n  importance,\n  conversationId,\n  contactId,\n  existingRows,\n  window,\n  now,\n  newRequestAllowed = true,\n}) => {\n  if (!secretOk) {\n    return { httpStatus: 401, body: { ok: false, error: \"unauthorized\" } }\n  }\n  if (!window) {\n    return { httpStatus: 503, body: { ok: false, error: \"unavailable\" } }\n  }\n  const byRequest = findActiveByRequestId(existingRows, requestId)\n  const byPhone = findActiveByPhone(existingRows, phone)\n  const current = byRequest || byPhone\n  if (current) {\n    const patch =\n      current.status === \"pending\"\n        ? {\n            briefing,\n            importance,\n            conversation_id: conversationId,\n            contact_id: contactId,\n            ...(briefing !== current.briefing && {\n              briefing_at: now.toISOString(),\n            }),\n          }\n        : {}\n    return {\n      httpStatus: 200,\n      body: {\n        status: \"alreadyQueued\",\n        openNow: window.openNow,\n        callFrom:\n          current.callback_not_before || current.call_from || window.callFrom,\n        callUntil: current.call_until || window.callUntil,\n      },\n      update: changeRequest(current, patch),\n    }\n  }\n  if (!newRequestAllowed) {\n    return { httpStatus: 429, body: { ok: false, error: \"unavailable\" } }\n  }\n  return {\n    httpStatus: 200,\n    body: {\n      status: \"queued\",\n      openNow: window.openNow,\n      callFrom: window.callFrom,\n      callUntil: window.callUntil,\n    },\n    insert: {\n      request_id: requestId,\n      phone,\n      reason: \"client_chat_request\",\n      briefing,\n      importance,\n      conversation_id: conversationId,\n      contact_id: contactId,\n      status: \"pending\",\n      attempts: 0,\n      callback_not_before: window.callFrom,\n      call_until: window.callUntil,\n      event_datetime: now.toISOString(),\n      briefing_at: now.toISOString(),\n      version: 1,\n    },\n  }\n}\n\nconst claimPending = (row) => {\n  if (row.status !== \"pending\") {\n    return null\n  }\n  return changeRequest(row, { status: \"calling\" })\n}\n\nconst toErrorToken = (value) =>\n  String(value || \"\")\n    .replace(/[^A-Za-z0-9_.-]/g, \"\")\n    .slice(0, 64)\n\n// Code and field name only: Novofon error values may carry client data.\nconst describeError = ({ error, errorCode, errorField }) => {\n  const code = toErrorToken(errorCode)\n  if (!code) {\n    return error || \"novofon_error\"\n  }\n  const field = toErrorToken(errorField)\n  return field ? `${code}:${field}` : code\n}\n\n// A rejected `contact` is that client's bad number, except a wrong JSON type.\nconst isContractError = ({ errorCode, errorField }) =>\n  CONTRACT_ERROR_CODES.has(errorCode) &&\n  (errorField !== \"contact\" || errorCode === \"data_type_error\")\n\n// Returns the alert text at most once per hour, otherwise an empty string.\nconst takeContractAlert = (state, result, now) => {\n  if (!isContractError(result)) {\n    return \"\"\n  }\n  const lastAlertAt = Number(state.lastContractAlertAt || 0)\n  if (now.getTime() - lastAlertAt < CONTRACT_ALERT_INTERVAL_MS) {\n    return \"\"\n  }\n  state.lastContractAlertAt = now.getTime()\n  return `Очередь обратных звонков: Novofon отклоняет запросы, ошибка ${describeError(result)}. Заявки остаются в очереди.`\n}\n\nconst applyCallResult = (row, result, now) => {\n  const previousAttempts = Number(row.attempts || 0)\n  const attempts = previousAttempts + 1\n  if (result.error || !result.callSessionId) {\n    if (isContractError(result)) {\n      return changeRequest(row, {\n        status: \"pending\",\n        attempts: previousAttempts,\n        last_error: describeError(result),\n        next_attempt_at: new Date(\n          now.getTime() + CONTRACT_RETRY_MS,\n        ).toISOString(),\n      })\n    }\n    if (attempts >= MAX_ATTEMPTS) {\n      return changeRequest(row, {\n        status: \"task_pending\",\n        attempts,\n        last_error: describeError(result),\n      })\n    }\n    return changeRequest(row, {\n      status: \"pending\",\n      attempts,\n      last_error: describeError(result),\n      next_attempt_at: new Date(now.getTime() + MANAGER_RETRY_MS).toISOString(),\n    })\n  }\n  return changeRequest(row, {\n    status: \"verifying\",\n    attempts,\n    call_session_id: result.callSessionId,\n    employee_id: result.employeeId || row.employee_id || null,\n    last_error: null,\n    next_attempt_at: new Date(now.getTime() + VERIFY_DEADLINE_MS).toISOString(),\n  })\n}\n\nconst reportTalked = (report) =>\n  Boolean(\n    report &&\n      (report.is_talked ||\n        (Array.isArray(report.employees) &&\n          report.employees.some((employee) => employee.is_talked))),\n  )\n\nconst reportManagerAnswered = (report) =>\n  Boolean(\n    report &&\n      Array.isArray(report.employees) &&\n      report.employees.some((employee) => employee.is_answered),\n  )\n\n// While `verifying`, next_attempt_at is the deadline for the report to appear\n// and to get its `finish_time`.\nconst awaitReport = (row, now, failure = \"report_missing\") => {\n  const deadline = parseTime(row.next_attempt_at)\n  if (!deadline) {\n    return changeRequest(row, {\n      status: \"verifying\",\n      next_attempt_at: new Date(\n        now.getTime() + VERIFY_DEADLINE_MS,\n      ).toISOString(),\n    })\n  }\n  if (now < deadline) {\n    return changeRequest(row, { status: \"verifying\" })\n  }\n  // The call may have happened: never redial automatically, staff checks it.\n  return changeRequest(row, {\n    status: \"task_pending\",\n    last_error: failure,\n  })\n}\n\n// Retries reuse request_id, so it is only a fallback for rows without a session id.\n// Legacy webhook rows have no request_id: Start Call sends `cb-<id>` as external_id.\nconst reportExternalId = (row) => {\n  const requestId = String(row?.request_id || \"\")\n  if (requestId) {\n    return requestId\n  }\n  if (row?.id === undefined || row?.id === null || String(row.id) === \"\") {\n    return \"\"\n  }\n  return `cb-${row.id}`\n}\n\nconst matchReport = (reports, row) => {\n  const data = reports?.data || reports\n  const list = Array.isArray(data) ? data : []\n  const sessionId = String(row?.call_session_id || \"\")\n  const externalId = reportExternalId(row)\n  return (\n    list.find((item) =>\n      sessionId\n        ? String(item.call_session_id || item.id || \"\") === sessionId\n        : externalId !== \"\" && String(item.call_api_external_id || \"\") === externalId,\n    ) || null\n  )\n}\n\n// A retry never starts before the next working window opens.\nconst scheduleRetry = (row, now, delay, nextWindow, patch) => {\n  const retryAt = new Date(now.getTime() + delay)\n  const notBefore =\n    nextWindow && retryAt < nextWindow.callFrom ? nextWindow.callFrom : retryAt\n  const callUntil = nextWindow?.callUntil\n    ? nextWindow.callUntil\n    : row.call_until\n  return changeRequest(row, {\n    ...patch,\n    status: \"pending\",\n    next_attempt_at: notBefore.toISOString(),\n    callback_not_before: notBefore.toISOString(),\n    call_until:\n      callUntil instanceof Date ? callUntil.toISOString() : callUntil,\n  })\n}\n\n// Null when the client appealed again after this talk.\nconst closeByCallback = (row, report, now) => {\n  const closed = closeRequest({\n    row,\n    expectedVersion: rowVersion(row),\n    // The talk start: an earlier time never hides a later miss.\n    closedAt:\n      toUtcIso(report.start_time) ||\n      toUtcIso(report.finish_time) ||\n      lastAppealAt(row) ||\n      now.toISOString(),\n    sessionId:\n      report.call_session_id || report.id || row.call_session_id || \"\",\n    reason: \"callback_talk\",\n  })\n  if (!closed) {\n    return null\n  }\n  const talked = (report.employees || []).find(\n    (employee) => employee.is_talked,\n  )\n  const answered = (report.employees || []).find(\n    (employee) => employee.is_answered,\n  )\n  return {\n    ...closed,\n    employee_id:\n      report.first_talked_employee_id ||\n      talked?.employee_id ||\n      answered?.employee_id ||\n      row.employee_id ||\n      null,\n  }\n}\n\nconst verifyCall = (row, report, now, nextWindow) => {\n  if (!report) {\n    return awaitReport(row, now)\n  }\n  const talked = reportTalked(report)\n  const closed = talked ? closeByCallback(row, report, now) : null\n  if (closed) {\n    return closed\n  }\n  if (!report.finish_time) {\n    return awaitReport(row, now, \"report_unfinished\")\n  }\n  // The talk served the earlier appeal only: the new one gets its own attempts.\n  if (talked) {\n    return scheduleRetry(row, now, MANAGER_RETRY_MS, nextWindow, {\n      attempts: 0,\n      last_error: \"new_appeal\",\n    })\n  }\n  const attempts = Number(row.attempts || 0)\n  if (attempts >= MAX_ATTEMPTS) {\n    return changeRequest(row, {\n      status: \"task_pending\",\n      last_error: \"max_attempts\",\n    })\n  }\n  // Scenario calls ring the manager first, so an unanswered employee leg\n  // means the group missed the call.\n  const managerMissed = !reportManagerAnswered(report)\n  const delay = managerMissed ? MANAGER_RETRY_MS : CLIENT_RETRY_MS\n  return scheduleRetry(row, now, delay, nextWindow, {\n    last_error: managerMissed ? \"manager_no_answer\" : \"client_no_answer\",\n  })\n}\n\nconst inspectCalling = (row, now) => {\n  const started = parseTime(row.updatedAt || row.event_datetime)\n  if (row.status !== \"calling\" || row.call_session_id) {\n    return { action: \"none\", row }\n  }\n  if (started && now.getTime() - started.getTime() > CALLING_STALE_MS) {\n    return {\n      action: \"task\",\n      row: changeRequest(row, { last_error: \"calling_without_session\" }),\n    }\n  }\n  return { action: \"wait\", row }\n}\n\nconst isExpired = (row, now, workingDaysBetween) => {\n  const created = parseTime(row.event_datetime)\n  if (!created) {\n    return false\n  }\n  return workingDaysBetween(created, now) > TWO_WORKING_DAYS\n}\n\n// Body of `tasks.createCallback`. Carries the client phone: send it to ChatbotX\n// only, never to alerts or logs. The key depends on the row id alone, so every\n// report about one request updates the same task.\nconst buildCallbackPayload = (row) => {\n  const requestedAt =\n    parseTime(row.event_datetime) || parseTime(row.createdAt) || new Date()\n  return {\n    externalRequestId: `novofon-callback:${row.id}`,\n    phone: String(row.phone || \"\"),\n    reason: row.taskReason || row.last_error || \"unknown\",\n    requestType: row.reason,\n    requestedAt: requestedAt.toISOString(),\n    attempts: Number(row.attempts || 0),\n    contactId: row.contact_id || undefined,\n    conversationId: row.conversation_id || undefined,\n  }\n}\n\n// Takes a count only: failed items and API errors may carry the client phone.\nconst buildTaskErrorAlert = (count) =>\n  `Очередь обратных звонков: ChatbotX не создал задачи менеджеру (заявок: ${count}). Повторим при следующем запуске.`\n\n\n/**\n * Webhook intake for the PVZ callback draft. Reads only the confirmed fields and\n * returns a write plan; it writes nothing. The workflow records the event first\n * (the uniqueness gate: INSERT ... ON CONFLICT (event_key) DO NOTHING), then\n * applies `storeAction`, `close`, `insert` or `update`. A repeated event never\n * inserts or closes: it may apply `update` only when `repeatUpdate` is set (a\n * chat repeat of the request id stored on that row), and otherwise answers\n * with `repeatResponse`. Writes to a request are guarded by `guard.version`,\n * the version that was read.\n *\n * Confirmed webhook fields: phone, reason, datetime, callback_not_before, the\n * chat fields and the Bearer secret. No Novofon session id is confirmed yet, so\n * a Novofon miss is stored `unconfirmed` and is not dialed until a report\n * confirms it.\n */\n\nconst MISS_REASONS = new Set([\"after_hours\", \"operators_no_answer\"])\nconst MISS_INPUT_ERROR =\n  \"phone and reason (after_hours|operators_no_answer) are required\"\nconst NO_WRITE = \"none\"\n\n// First non-empty value among the sources, as a string.\nconst readField = (sources, name) => {\n  const value = sources.map((source) => source?.[name]).find(Boolean)\n  return value ? String(value) : \"\"\n}\n\nconst readCallbackInput = (webhook) => {\n  const body = webhook.body || webhook\n  const query = webhook.query || {}\n  const headers = webhook.headers || {}\n  return {\n    authorization: String(headers.authorization || headers.Authorization || \"\"),\n    reason: readField([body, query, webhook], \"reason\"),\n    phone: normalizePhone(readField([body, query, webhook], \"phone\")),\n    occurredAt: body.datetime || webhook.datetime || \"\",\n    callbackNotBefore: readField([body, query], \"callback_not_before\"),\n    chat: {\n      requestId: readField([body], \"request_id\"),\n      briefing: readField([body], \"briefing\"),\n      importance: readField([body], \"importance\") || \"normal\",\n      conversationId: readField([body], \"conversation_id\"),\n      contactId: readField([body], \"contact_id\"),\n      newRequestAllowed:\n        body.new_request_allowed !== false &&\n        body.new_request_allowed !== \"false\",\n    },\n  }\n}\n\nconst bearerMatches = (authorization, secret) =>\n  Boolean(secret) && authorization === `Bearer ${secret}`\n\n// Single-quoted SQL literal. With standard strings only the quote needs doubling.\nconst sqlText = (value) => `'${String(value ?? \"\").replace(/'/g, \"''\")}'`\n\nconst buildEventInsertSql = (event) => {\n  const values = [\n    event.event_key,\n    event.status,\n    event.phone,\n    event.reason,\n    event.session_id,\n    event.request_id,\n  ].map(sqlText)\n  return [\n    \"INSERT INTO novofon_callback_events (event_key, status, phone, reason, session_id, request_id, occurred_at)\",\n    `VALUES (${values.join(\", \")}, ${sqlText(event.occurred_at)}::timestamptz)`,\n    \"ON CONFLICT (event_key) DO NOTHING\",\n    \"RETURNING event_key\",\n  ].join(\"\\n\")\n}\n\n// A repeat queues nothing new, so a chat answer must not say `queued`.\nconst toRepeatResponse = (response) =>\n  response.status ? { ...response, status: \"alreadyQueued\" } : response\n\n// The shape the workflow reads. The event is recorded only when `event` is set.\nconst buildPlan = ({\n  httpStatus,\n  response,\n  event = null,\n  storeAction = NO_WRITE,\n  insert = null,\n  update = null,\n  close = null,\n  guard = null,\n  repeatUpdate = false,\n}) => ({\n  httpStatus,\n  response,\n  repeatResponse: toRepeatResponse(response),\n  repeatUpdate,\n  store: Boolean(event) || storeAction !== NO_WRITE,\n  recordEvent: Boolean(event),\n  eventSql: event ? buildEventInsertSql(event) : \"\",\n  storeAction,\n  insert,\n  update,\n  close,\n  guard,\n})\n\nconst uniqueRowsById = (rows) => [\n  ...new Map(\n    rows.filter((row) => row && row.id).map((row) => [row.id, row]),\n  ).values(),\n]\n\n// The row as read, with the version its write must match.\nconst guardFor = (rows, row) => ({\n  id: row.id,\n  version: rowVersion(rows.find((candidate) => candidate.id === row.id)),\n})\n\nconst planMissIntake = ({ input, rows, now }) => {\n  if (!MISS_REASONS.has(input.reason) || !input.phone) {\n    return buildPlan({\n      httpStatus: 400,\n      response: { ok: false, error: MISS_INPUT_ERROR },\n    })\n  }\n  // The webhook has no session id, so the key is provisional and the event\n  // stays `unconfirmed` until a report confirms the session.\n  const event = buildEvent({\n    sessionId: \"\",\n    requestId: \"\",\n    phone: input.phone,\n    reason: input.reason,\n    occurredAt: input.occurredAt,\n    now,\n  })\n  const decision = registerMiss({\n    event,\n    rows,\n    talk: null,\n    callbackNotBefore: input.callbackNotBefore,\n  })\n  if (decision.action === \"duplicate\") {\n    return buildPlan({ httpStatus: 200, response: { ok: true } })\n  }\n  if (decision.action === \"rejected\") {\n    return buildPlan({\n      httpStatus: 400,\n      response: { ok: false, error: MISS_INPUT_ERROR },\n    })\n  }\n  if (decision.action === \"served\" || decision.action === \"deferred\") {\n    return buildPlan({ httpStatus: 200, response: { ok: true }, event })\n  }\n  if (decision.action === \"update\") {\n    return buildPlan({\n      httpStatus: 200,\n      response: { ok: true },\n      event,\n      storeAction: \"update\",\n      update: decision.update,\n      guard: guardFor(rows, decision.update),\n    })\n  }\n  return buildPlan({\n    httpStatus: 200,\n    response: { ok: true },\n    event,\n    storeAction: \"insert\",\n    insert: decision.insert,\n    close: decision.close,\n    guard: decision.close ? guardFor(rows, decision.close) : null,\n  })\n}\n\n// The request id is stored, but on no active row: that request is over.\nconst isClosedRequest = (rows, requestId) => {\n  const sameRequest = rows.filter((row) => row.request_id === requestId)\n  return (\n    Boolean(requestId) &&\n    sameRequest.length > 0 &&\n    !sameRequest.some((row) => ACTIVE_STATUSES.has(String(row.status)))\n  )\n}\n\nconst planChatIntake = ({ input, rows, window, now, secretOk }) => {\n  const chat = input.chat\n  const accepted = acceptChatRequest({\n    secretOk,\n    requestId: chat.requestId,\n    phone: input.phone,\n    briefing: chat.briefing,\n    importance: chat.importance,\n    conversationId: chat.conversationId,\n    contactId: chat.contactId,\n    existingRows: rows,\n    window,\n    now,\n    newRequestAllowed: chat.newRequestAllowed,\n  })\n  if (accepted.httpStatus !== 200) {\n    return buildPlan({\n      httpStatus: accepted.httpStatus,\n      response: accepted.body,\n    })\n  }\n  // Checked before `accepted` is applied: its phone fallback may have picked a\n  // newer request, which a late repeat must not overwrite.\n  if (isClosedRequest(rows, chat.requestId)) {\n    return buildPlan({\n      httpStatus: 200,\n      response: toRepeatResponse(accepted.body),\n    })\n  }\n  // Without a request id there is no stable key, so the chat keeps its\n  // previous behaviour and is not gated by the event table.\n  const event = chat.requestId\n    ? buildEvent({\n        sessionId: \"\",\n        requestId: chat.requestId,\n        phone: input.phone,\n        reason: CHAT_REASON,\n        occurredAt: now.toISOString(),\n        now,\n      })\n    : null\n  if (accepted.insert) {\n    return buildPlan({\n      httpStatus: 200,\n      response: accepted.body,\n      event,\n      storeAction: \"insert\",\n      insert: accepted.insert,\n    })\n  }\n  // alreadyQueued: write only when the row actually changes.\n  const guard = guardFor(rows, accepted.update)\n  const changed = rowVersion(accepted.update) !== guard.version\n  return buildPlan({\n    httpStatus: 200,\n    response: accepted.body,\n    event,\n    storeAction: changed ? \"update\" : NO_WRITE,\n    update: changed ? accepted.update : null,\n    guard: changed ? guard : null,\n    // A row matched by phone only belongs to another request id.\n    repeatUpdate: changed && accepted.update.request_id === chat.requestId,\n  })\n}\n\nconst callWindowFor = (scheduleRows, now) => {\n  const computed = nextCallWindow(indexSchedule(scheduleRows), now)\n  return {\n    openNow: computed.openNow,\n    callFrom: toIsoMoscow(computed.callFrom),\n    callUntil: toIsoMoscow(computed.callUntil),\n  }\n}\n\n/**\n * Entry point of the webhook draft. `readSchedule` is lazy: only the chat path\n * reads the PVZ schedule. `secret` is the MANAGER_CALLBACK_SECRET value.\n */\nconst planCallbackIntake = ({ webhook, rows, readSchedule, secret, now }) => {\n  const input = readCallbackInput(webhook)\n  const uniqueRows = uniqueRowsById(rows)\n  if (input.reason !== CHAT_REASON) {\n    return planMissIntake({ input, rows: uniqueRows, now })\n  }\n  let window\n  try {\n    window = callWindowFor(readSchedule(), now)\n  } catch (error) {\n    return buildPlan({\n      httpStatus: 503,\n      response: { ok: false, error: \"unavailable\" },\n    })\n  }\n  return planChatIntake({\n    input,\n    rows: uniqueRows,\n    window,\n    now,\n    secretOk: bearerMatches(input.authorization, secret),\n  })\n}\n\n\n\nconst webhook = $('Novofon Callback Webhook').first().json;\nreturn [{ json: planCallbackIntake({\n  webhook,\n  rows: $('Read Active Callbacks').all().map((item) => item.json),\n  readSchedule: () => $('Read PVZ Schedule').all().map((item) => item.json),\n  secret: String($env.MANAGER_CALLBACK_SECRET || ''),\n  now: new Date(),\n}) }];\n"
       },
       "id": "draft-accept",
       "name": "Accept Callback",
@@ -87,8 +87,8 @@
           },
           "conditions": [
             {
-              "id": "draft-should-store",
-              "leftValue": "={{ $json.store }}",
+              "id": "draft-record-event",
+              "leftValue": "={{ $json.recordEvent }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -100,12 +100,144 @@
         },
         "options": {}
       },
-      "id": "draft-should-store",
-      "name": "Should Store?",
+      "id": "draft-record-event",
+      "name": "Record Event?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.3,
       "position": [
         700,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.eventSql }}",
+        "options": {}
+      },
+      "id": "draft-record-event-sql",
+      "name": "Record Event",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        920,
+        0
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "draft-event-new",
+              "leftValue": "={{ Boolean($json.event_key) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "draft-event-new",
+      "name": "Event New?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1140,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "draft-repeat-update",
+              "leftValue": "={{ $('Accept Callback').first().json.repeatUpdate }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "draft-repeat-update",
+      "name": "Repeat Update?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1340,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $('Accept Callback').first().json.repeatResponse }}",
+        "options": {
+          "responseCode": "={{ $('Accept Callback').first().json.httpStatus || 200 }}"
+        }
+      },
+      "id": "draft-respond-repeat",
+      "name": "Respond Repeat",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1540,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "draft-needs-write",
+              "leftValue": "={{ $('Accept Callback').first().json.storeAction !== 'none' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "draft-needs-write",
+      "name": "Write Needed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1340,
         96
       ]
     },
@@ -121,7 +253,7 @@
           "conditions": [
             {
               "id": "draft-is-update",
-              "leftValue": "={{ $json.storeAction === 'update' }}",
+              "leftValue": "={{ $('Accept Callback').first().json.storeAction === 'update' }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -138,43 +270,41 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.3,
       "position": [
-        920,
+        1540,
         0
       ]
     },
     {
       "parameters": {
-        "dataTableId": {
-          "__rl": true,
-          "mode": "id",
-          "value": "x06wOXN4fAjgekHO",
-          "cachedResultName": "novofon_callbacks"
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "draft-has-close",
+              "leftValue": "={{ Boolean($('Accept Callback').first().json.close) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
         },
-        "columns": {
-          "mappingMode": "defineBelow",
-          "value": {
-            "phone": "={{ $json.insert.phone }}",
-            "event_datetime": "={{ $json.insert.event_datetime }}",
-            "reason": "={{ $json.insert.reason }}",
-            "callback_not_before": "={{ $json.insert.callback_not_before }}",
-            "status": "={{ $json.insert.status }}",
-            "request_id": "={{ $json.insert.request_id || '' }}",
-            "briefing": "={{ $json.insert.briefing || '' }}",
-            "importance": "={{ $json.insert.importance || '' }}",
-            "conversation_id": "={{ $json.insert.conversation_id || '' }}",
-            "contact_id": "={{ $json.insert.contact_id || '' }}",
-            "attempts": "={{ $json.insert.attempts || 0 }}",
-            "call_until": "={{ $json.insert.call_until || '' }}"
-          }
-        }
+        "options": {}
       },
-      "id": "draft-insert",
-      "name": "Insert Callback",
-      "type": "n8n-nodes-base.dataTable",
-      "typeVersion": 1.1,
+      "id": "draft-has-close",
+      "name": "Close Existing?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
       "position": [
-        1140,
-        80
+        1740,
+        160
       ]
     },
     {
@@ -191,7 +321,12 @@
           "conditions": [
             {
               "keyName": "id",
-              "keyValue": "={{ $json.update.id }}",
+              "keyValue": "={{ $('Accept Callback').first().json.guard.id }}",
+              "condition": "eq"
+            },
+            {
+              "keyName": "version",
+              "keyValue": "={{ $('Accept Callback').first().json.guard.version }}",
               "condition": "eq"
             }
           ]
@@ -199,10 +334,102 @@
         "columns": {
           "mappingMode": "defineBelow",
           "value": {
-            "briefing": "={{ $json.update.briefing || '' }}",
-            "importance": "={{ $json.update.importance || '' }}",
-            "conversation_id": "={{ $json.update.conversation_id || '' }}",
-            "contact_id": "={{ $json.update.contact_id || '' }}"
+            "status": "={{ $('Accept Callback').first().json.close.status }}",
+            "version": "={{ $('Accept Callback').first().json.close.version }}",
+            "closed_at": "={{ $('Accept Callback').first().json.close.closed_at || '' }}",
+            "closed_session_id": "={{ $('Accept Callback').first().json.close.closed_session_id || '' }}",
+            "closed_reason": "={{ $('Accept Callback').first().json.close.closed_reason || '' }}"
+          }
+        }
+      },
+      "id": "draft-close",
+      "name": "Close Callback",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1940,
+        80
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "x06wOXN4fAjgekHO",
+          "cachedResultName": "novofon_callbacks"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "phone": "={{ $('Accept Callback').first().json.insert.phone }}",
+            "event_datetime": "={{ $('Accept Callback').first().json.insert.event_datetime }}",
+            "reason": "={{ $('Accept Callback').first().json.insert.reason }}",
+            "callback_not_before": "={{ $('Accept Callback').first().json.insert.callback_not_before || '' }}",
+            "status": "={{ $('Accept Callback').first().json.insert.status }}",
+            "request_id": "={{ $('Accept Callback').first().json.insert.request_id || '' }}",
+            "briefing": "={{ $('Accept Callback').first().json.insert.briefing || '' }}",
+            "importance": "={{ $('Accept Callback').first().json.insert.importance || '' }}",
+            "conversation_id": "={{ $('Accept Callback').first().json.insert.conversation_id || '' }}",
+            "contact_id": "={{ $('Accept Callback').first().json.insert.contact_id || '' }}",
+            "attempts": "={{ $('Accept Callback').first().json.insert.attempts || 0 }}",
+            "call_until": "={{ $('Accept Callback').first().json.insert.call_until || '' }}",
+            "briefing_at": "={{ $('Accept Callback').first().json.insert.briefing_at || '' }}",
+            "version": "={{ $('Accept Callback').first().json.insert.version || 1 }}",
+            "first_miss_at": "={{ $('Accept Callback').first().json.insert.first_miss_at || '' }}",
+            "last_miss_at": "={{ $('Accept Callback').first().json.insert.last_miss_at || '' }}",
+            "miss_count": "={{ $('Accept Callback').first().json.insert.miss_count || 0 }}",
+            "inbound_session_id": "={{ $('Accept Callback').first().json.insert.inbound_session_id || '' }}"
+          }
+        }
+      },
+      "id": "draft-insert",
+      "name": "Insert Callback",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2140,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "x06wOXN4fAjgekHO",
+          "cachedResultName": "novofon_callbacks"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "id",
+              "keyValue": "={{ $('Accept Callback').first().json.guard.id }}",
+              "condition": "eq"
+            },
+            {
+              "keyName": "version",
+              "keyValue": "={{ $('Accept Callback').first().json.guard.version }}",
+              "condition": "eq"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "version": "={{ $('Accept Callback').first().json.update.version }}",
+            "first_miss_at": "={{ $('Accept Callback').first().json.update.first_miss_at || '' }}",
+            "last_miss_at": "={{ $('Accept Callback').first().json.update.last_miss_at || '' }}",
+            "miss_count": "={{ $('Accept Callback').first().json.update.miss_count || 0 }}",
+            "inbound_session_id": "={{ $('Accept Callback').first().json.update.inbound_session_id || '' }}",
+            "briefing": "={{ $('Accept Callback').first().json.update.briefing || '' }}",
+            "importance": "={{ $('Accept Callback').first().json.update.importance || '' }}",
+            "conversation_id": "={{ $('Accept Callback').first().json.update.conversation_id || '' }}",
+            "contact_id": "={{ $('Accept Callback').first().json.update.contact_id || '' }}",
+            "briefing_at": "={{ $('Accept Callback').first().json.update.briefing_at || '' }}"
           }
         }
       },
@@ -211,9 +438,10 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        1140,
+        2140,
         -80
-      ]
+      ],
+      "alwaysOutputData": true
     },
     {
       "parameters": {
@@ -231,9 +459,9 @@
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ $('Accept Callback').item.json.response }}",
+        "responseBody": "={{ $('Accept Callback').first().json.response }}",
         "options": {
-          "responseCode": "={{ $('Accept Callback').item.json.httpStatus || 200 }}"
+          "responseCode": "={{ $('Accept Callback').first().json.httpStatus || 200 }}"
         }
       },
       "id": "draft-respond",
@@ -300,14 +528,79 @@
       "main": [
         [
           {
-            "node": "Should Store?",
+            "node": "Record Event?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Should Store?": {
+    "Record Event?": {
+      "main": [
+        [
+          {
+            "node": "Record Event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Write Needed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Event": {
+      "main": [
+        [
+          {
+            "node": "Event New?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Event New?": {
+      "main": [
+        [
+          {
+            "node": "Write Needed?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Repeat Update?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Repeat Update?": {
+      "main": [
+        [
+          {
+            "node": "Update Callback",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Repeat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Needed?": {
       "main": [
         [
           {
@@ -334,6 +627,35 @@
             "index": 0
           }
         ],
+        [
+          {
+            "node": "Close Existing?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Close Existing?": {
+      "main": [
+        [
+          {
+            "node": "Close Callback",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Insert Callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Close Callback": {
+      "main": [
         [
           {
             "node": "Insert Callback",
