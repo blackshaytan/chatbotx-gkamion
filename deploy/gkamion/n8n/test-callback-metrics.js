@@ -9,7 +9,8 @@ const {
 } = require("./callback-metrics")
 
 const now = new Date("2026-12-25T14:00:00+03:00")
-const phoneRegex = /\+?7\d{10}/
+// Digit boundaries: a 13-digit timestamp can contain `7` plus ten digits.
+const phoneRegex = /(?<!\d)\+?7\d{10}(?!\d)/
 
 // 1. eventIdentity strips client phone from provisional keys
 const provisionalKeyWithPlus = "provisional:+70000000401:1766657700000"
