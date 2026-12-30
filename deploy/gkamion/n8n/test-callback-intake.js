@@ -7,6 +7,7 @@ const {
   sqlText,
   uniqueRowsById,
 } = require("./callback-intake")
+const { matchUnconfirmedEvent } = require("./novofon-reports")
 const { DEFAULT_SCHEDULE_ROWS } = require("./pvz-schedule")
 
 const now = new Date("2026-12-25T14:00:00+03:00")
@@ -178,5 +179,132 @@ const deduped = uniqueRowsById([
 assert.equal(deduped.length, 2)
 assert.equal(deduped[0].name, "duplicate")
 assert.equal(deduped[1].name, "second")
+
+// 8. Daytime Novofon miss: the phone is `numa`, the call start is `start_time`
+const daytimeStart = "2026-12-25T13:58:00+03:00"
+const daytimeStartIso = new Date(daytimeStart).toISOString()
+const daytimeStartSeconds = Date.parse(daytimeStart) / 1000
+const daytimeWebhook = (body, query = {}) => ({
+  headers: {},
+  query: { reason: "operators_no_answer", ...query },
+  body,
+})
+const planDaytime = (body, { rows = [], at = now, query } = {}) =>
+  planCallbackIntake({
+    webhook: daytimeWebhook(body, query),
+    rows,
+    readSchedule,
+    secret,
+    now: at,
+  })
+const daytimeBody = { numa: "70000000131", start_time: daytimeStartSeconds }
+
+// 8a. A new miss is stored unconfirmed at the call start
+const planDay = planDaytime(daytimeBody)
+assert.equal(planDay.httpStatus, 200)
+assert.equal(planDay.recordEvent, true)
+assert.equal(planDay.storeAction, "insert")
+assert.equal(planDay.insert.status, "unconfirmed")
+assert.equal(planDay.insert.phone, "70000000131")
+assert.equal(planDay.insert.reason, "operators_no_answer")
+assert.equal(planDay.insert.event_datetime, daytimeStartIso)
+
+// 8b. A leading 8 becomes 7
+assert.equal(
+  readCallbackInput(daytimeWebhook({ ...daytimeBody, numa: "80000000131" }))
+    .phone,
+  "70000000131",
+)
+
+// 8c. A later repeat has the same event SQL, so the database drops it
+const laterRepeat = planDaytime(daytimeBody, {
+  at: new Date(now.getTime() + 60_000),
+})
+assert.equal(laterRepeat.eventSql, planDay.eventSql)
+
+// 8d. With an open request only the event is written
+const planDayOpen = planDaytime(daytimeBody, {
+  rows: [
+    {
+      id: 992,
+      phone: "70000000131",
+      reason: "operators_no_answer",
+      status: "pending",
+      version: 1,
+      miss_count: 1,
+      event_datetime: "2026-12-25T10:00:00.000Z",
+      first_miss_at: "2026-12-25T10:00:00.000Z",
+      last_miss_at: "2026-12-25T10:00:00.000Z",
+    },
+  ],
+})
+assert.equal(planDayOpen.httpStatus, 200)
+assert.equal(planDayOpen.recordEvent, true)
+assert.equal(planDayOpen.storeAction, "none")
+
+// 8e. `phone` and `datetime` win; a `phone` without digits does not
+const bothInput = readCallbackInput(
+  daytimeWebhook({
+    ...daytimeBody,
+    phone: "+70000000132",
+    datetime: "2026-12-25T12:00:00+03:00",
+  }),
+)
+assert.equal(bothInput.phone, "70000000132")
+assert.equal(bothInput.occurredAt, "2026-12-25T12:00:00+03:00")
+assert.equal(
+  readCallbackInput(daytimeWebhook({ ...daytimeBody, phone: "anonymous" }))
+    .phone,
+  "70000000131",
+)
+
+// 8f. An unusable `numa` is no phone: 400 and nothing is written
+for (const numa of [
+  undefined,
+  "",
+  "1",
+  "anonymous",
+  "90000000131",
+  "700000001310",
+]) {
+  const plan = planDaytime({ ...daytimeBody, numa })
+  assert.equal(plan.httpStatus, 400)
+  assert.equal(plan.store, false)
+}
+
+// 8g. An unusable `start_time` falls back to the current time
+for (const startTime of [undefined, "", "123", "soon"]) {
+  const plan = planDaytime({ ...daytimeBody, start_time: startTime })
+  assert.equal(plan.httpStatus, 200)
+  assert.equal(plan.insert.event_datetime, now.toISOString())
+}
+
+// 8h. The daytime fields are read from the body only
+assert.equal(planDaytime({}, { query: daytimeBody }).httpStatus, 400)
+
+// 8i. Chat never takes the phone or the time from the daytime fields
+const chatInput = readCallbackInput({
+  body: { ...daytimeBody, reason: "client_chat_request" },
+})
+assert.equal(chatInput.phone, "")
+assert.equal(chatInput.occurredAt, "")
+
+// 8j. The stored event finds its call in the report
+const daytimeMatch = matchUnconfirmedEvent(
+  { phone: planDay.insert.phone, occurred_at: planDay.insert.event_datetime },
+  [
+    {
+      id: 5001,
+      scenario_id: 115380,
+      direction: "in",
+      contact_phone_number: "70000000131",
+      start_time: "2026-12-25 13:58:00",
+      finish_time: "2026-12-25 13:59:10",
+    },
+  ],
+  now,
+)
+assert.equal(daytimeMatch.status, "confirmed")
+assert.equal(daytimeMatch.sessionId, "5001")
 
 console.log("callback-intake tests passed")
