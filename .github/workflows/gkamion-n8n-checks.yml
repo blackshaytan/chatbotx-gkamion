@@ -4,7 +4,7 @@ name: GKamion n8n checks
 # VPS, which hosts production services (ChatbotX, n8n, Hermes, telephony).
 on:
   push:
-    branches: [feat/manager-callback]
+    branches: [feat/manager-callback, feat/pvz-callback-daytime]
     paths:
       - deploy/gkamion/n8n/**
       - .github/workflows/gkamion-n8n-checks.yml
@@ -39,17 +39,45 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Rebuild draft workflows
+        run: python3 deploy/gkamion/n8n/build-draft-workflows.py
+
       - name: Test PVZ schedule
         run: node deploy/gkamion/n8n/test-pvz-schedule.js
 
       - name: Test callback queue
         run: node deploy/gkamion/n8n/test-callback-queue.js
 
+      - name: Test callback intake
+        run: node deploy/gkamion/n8n/test-callback-intake.js
+
+      - name: Test Novofon reports
+        run: node deploy/gkamion/n8n/test-novofon-reports.js
+
+      - name: Test callback reconcile
+        run: node deploy/gkamion/n8n/test-callback-reconcile.js
+
+      - name: Test callback guard
+        run: node deploy/gkamion/n8n/test-callback-guard.js
+
+      - name: Test callback metrics
+        run: node deploy/gkamion/n8n/test-callback-metrics.js
+
+      - name: Test callback backfill
+        run: node deploy/gkamion/n8n/test-callback-backfill.js
+
       - name: Test dispatcher payload
         run: node deploy/gkamion/n8n/test-dispatcher-payload.js
 
-      - name: Rebuild draft workflows
-        run: python3 deploy/gkamion/n8n/build-draft-workflows.py
-
       - name: Fail if generated drafts are stale
         run: git diff --exit-code
+
+      - name: Upload generated drafts
+        uses: actions/upload-artifact@v4
+        with:
+          name: n8n-drafts-${{ github.sha }}
+          path: |
+            deploy/gkamion/n8n/novofon-pvz-callback.draft.json
+            deploy/gkamion/n8n/novofon-callback-dispatcher.draft.json
+            deploy/gkamion/n8n/novofon-callback-backfill.draft.json
+          if-no-files-found: error

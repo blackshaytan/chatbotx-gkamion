@@ -3,12 +3,20 @@ const {
   acceptChatRequest,
   applyCallResult,
   buildCallbackPayload,
+  buildEvent,
   buildTaskErrorAlert,
+  changeRequest,
   claimPending,
+  closeRequest,
   inspectCalling,
   isExpired,
+  lastAppealAt,
   matchReport,
+  normalizePhone,
+  parseMoscowTime,
   parseTime,
+  registerMiss,
+  rowVersion,
   sortQueue,
   takeContractAlert,
   verifyCall,
@@ -703,5 +711,186 @@ assert.equal(pairingOutcome2.attempts, 1)
 assert.notEqual(pairingOutcome1.status, pairingOutcome2.status)
 assert.equal(pairingOutcome1.call_session_id, pairingRow1.call_session_id)
 assert.equal(pairingOutcome2.call_session_id, pairingRow2.call_session_id)
+
+// Wave Task 14: Пропуск -> Разговор -> Новый пропуск
+const phoneA = "+70000000050"
+const eventMiss1 = buildEvent({
+  sessionId: "sess-miss-001",
+  phone: phoneA,
+  reason: "operators_no_answer",
+  occurredAt: "2026-12-25T10:00:00+03:00",
+  now,
+})
+const planMiss1 = registerMiss({
+  event: eventMiss1,
+  knownEventKeys: [],
+  rows: [],
+})
+assert.equal(planMiss1.action, "insert")
+assert.equal(planMiss1.insert.phone, "70000000050")
+assert.equal(planMiss1.insert.status, "pending")
+assert.equal(planMiss1.insert.miss_count, 1)
+assert.equal(planMiss1.insert.version, 1)
+
+// Second miss before talk: merges into active row, increments miss_count
+const activeRowA = { id: 801, ...planMiss1.insert }
+const eventMiss2 = buildEvent({
+  sessionId: "sess-miss-002",
+  phone: phoneA,
+  reason: "operators_no_answer",
+  occurredAt: "2026-12-25T10:15:00+03:00",
+  now,
+})
+const planMiss2 = registerMiss({
+  event: eventMiss2,
+  knownEventKeys: [eventMiss1.event_key],
+  rows: [activeRowA],
+})
+assert.equal(planMiss2.action, "update")
+assert.equal(planMiss2.update.miss_count, 2)
+assert.equal(planMiss2.update.first_miss_at, eventMiss1.occurred_at)
+assert.equal(planMiss2.update.last_miss_at, eventMiss2.occurred_at)
+assert.equal(planMiss2.update.version, 2)
+
+// Talk occurs and closes the request
+const updatedRowA = { ...activeRowA, ...planMiss2.update }
+const closedRowA = closeRequest({
+  row: updatedRowA,
+  expectedVersion: rowVersion(updatedRowA),
+  closedAt: "2026-12-25T11:00:00+03:00",
+  sessionId: "sess-talk-001",
+  reason: "inbound_talk",
+})
+assert.notEqual(closedRowA, null)
+assert.equal(closedRowA.status, "done")
+assert.equal(closedRowA.closed_reason, "inbound_talk")
+assert.equal(closedRowA.closed_session_id, "sess-talk-001")
+
+// Late report of a miss that happened BEFORE the conversation (e.g. 10:30 < 11:00)
+const eventLateMiss = buildEvent({
+  sessionId: "sess-miss-late",
+  phone: phoneA,
+  reason: "after_hours",
+  occurredAt: "2026-12-25T10:30:00+03:00",
+  now,
+})
+const planLateMiss = registerMiss({
+  event: eventLateMiss,
+  knownEventKeys: [eventMiss1.event_key, eventMiss2.event_key],
+  rows: [closedRowA],
+  talk: {
+    at: "2026-12-25T11:00:00+03:00",
+    sessionId: "sess-talk-001",
+    reason: "inbound_talk",
+  },
+})
+assert.equal(planLateMiss.action, "served")
+assert.equal(planLateMiss.insert, undefined)
+
+// NEW miss arrives AFTER the conversation (12:00 > 11:00) -> opens a fresh request
+const eventNewMiss = buildEvent({
+  sessionId: "sess-miss-003",
+  phone: phoneA,
+  reason: "operators_no_answer",
+  occurredAt: "2026-12-25T12:00:00+03:00",
+  now,
+})
+const planNewMiss = registerMiss({
+  event: eventNewMiss,
+  knownEventKeys: [eventMiss1.event_key, eventMiss2.event_key],
+  rows: [closedRowA],
+})
+assert.equal(planNewMiss.action, "insert")
+assert.equal(planNewMiss.insert.phone, "70000000050")
+assert.equal(planNewMiss.insert.status, "pending")
+assert.equal(planNewMiss.insert.miss_count, 1)
+assert.equal(planNewMiss.insert.version, 1)
+assert.equal(planNewMiss.insert.inbound_session_id, "sess-miss-003")
+
+// Wave Task 14: Одновременные события и повтор после закрытия
+// Duplicate event key
+const planDupEventKey = registerMiss({
+  event: eventMiss1,
+  knownEventKeys: [eventMiss1.event_key],
+  rows: [activeRowA],
+})
+assert.equal(planDupEventKey.action, "duplicate")
+
+// Duplicate session_id present in active rows
+const planDupSession = registerMiss({
+  event: { ...eventMiss1, event_key: "provisional:other" },
+  knownEventKeys: [],
+  rows: [activeRowA],
+})
+assert.equal(planDupSession.action, "duplicate")
+
+// Repeat event after row is closed: must never reopen or duplicate
+const planRepeatAfterClose = registerMiss({
+  event: eventMiss1,
+  knownEventKeys: [eventMiss1.event_key],
+  rows: [closedRowA],
+})
+assert.equal(planRepeatAfterClose.action, "duplicate")
+
+// Wave Task 14: Регрессия ночного и чатового пути
+// Night intake creates unconfirmed miss with next working window
+const nightEvent = buildEvent({
+  sessionId: "sess-night-001",
+  phone: "+70000000060",
+  reason: "after_hours",
+  occurredAt: "2026-12-25T22:00:00+03:00",
+  now,
+})
+const nightQueueResult = registerMiss({
+  event: nightEvent,
+  knownEventKeys: [],
+  rows: [],
+  callbackNotBefore: "2026-12-26T10:00:00+03:00",
+})
+assert.equal(nightQueueResult.action, "insert")
+assert.equal(nightQueueResult.insert.reason, "after_hours")
+assert.equal(
+  nightQueueResult.insert.callback_not_before,
+  "2026-12-26T10:00:00+03:00",
+)
+
+// Chat intake creates chat event with request_id
+const chatEvent = buildEvent({
+  requestId: "req-chat-night-01",
+  phone: "+70000000061",
+  reason: "client_chat_request",
+  occurredAt: "2026-12-25T22:30:00+03:00",
+  now,
+})
+assert.equal(chatEvent.event_key, "chat:req-chat-night-01")
+assert.equal(chatEvent.status, "confirmed")
+
+// Chat payload preserves contactId and conversationId
+const chatPayload = buildCallbackPayload({
+  id: 888,
+  phone: "+70000000061",
+  reason: "client_chat_request",
+  event_datetime: "2026-12-25T22:30:00+03:00",
+  contact_id: "contact-xyz",
+  conversation_id: "conv-abc",
+  last_error: "max_attempts",
+  attempts: 3,
+})
+assert.equal(chatPayload.contactId, "contact-xyz")
+assert.equal(chatPayload.conversationId, "conv-abc")
+assert.equal(chatPayload.requestType, "client_chat_request")
+
+// Legacy payload leaves contactId and conversationId undefined
+const legacyPayload = buildCallbackPayload({
+  id: 889,
+  phone: "+70000000062",
+  reason: "after_hours",
+  event_datetime: "2026-12-25T22:30:00+03:00",
+  last_error: "max_attempts",
+  attempts: 3,
+})
+assert.equal(legacyPayload.contactId, undefined)
+assert.equal(legacyPayload.conversationId, undefined)
+assert.equal(legacyPayload.requestType, "after_hours")
 
 console.log("callback-queue tests passed")

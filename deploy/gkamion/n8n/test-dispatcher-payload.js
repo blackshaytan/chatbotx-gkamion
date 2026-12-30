@@ -212,8 +212,11 @@ assert.equal(readSchedule.executeOnce, true)
 // 5. One shared task branch; failed rows are only saved on the failing run.
 assert.equal(findNode("Build Failed Task"), undefined)
 assert.equal(findNode("Create Failed Task"), undefined)
-assert.deepEqual(targets("Save Verify"), [])
+assert.equal(findNode("Save Verify"), undefined)
+assert.deepEqual(targets("Row Write?", 0), ["Save Decision"])
+assert.deepEqual(targets("Save Decision"), [])
 assert.deepEqual(targets("Save Call Result"), [])
+assert.deepEqual(targets("Save Task Outcome"), [])
 
 const createTask = findNode("Create Staff Task")
 assert.equal(createTask.onError, "continueErrorOutput")
@@ -375,5 +378,88 @@ const [alert] = new Function(
 assert.ok(alert.json.alertText.includes("заявок: 1"))
 assert.equal(/\+?7\d{10}/.test(alert.json.alertText), false)
 assert.deepEqual(Object.keys(alert.json), ["alertText"])
+
+// 10. isStillDue and window_missed in both execution orders, plus race guards.
+const { isStillDue } = require("./callback-guard")
+const testNow = new Date("2026-12-25T11:00:00+03:00")
+
+// Order 1: Task executes first, then scenario call
+const readForTask = {
+  id: 501,
+  dispatch: "task",
+  taskReason: "window_missed",
+  status: "pending",
+  version: 1,
+  attempts: 1,
+  phone: "+70000000021",
+  event_datetime: "2026-12-25T10:00:00+03:00",
+  last_error: "initial_error",
+}
+const readForCall = {
+  id: 501,
+  dispatch: "scenario",
+  status: "pending",
+  version: 1,
+  attempts: 1,
+  phone: "+70000000021",
+  event_datetime: "2026-12-25T10:00:00+03:00",
+  last_error: "initial_error",
+}
+
+// 10a. Task runs first: row is still pending, version 1
+assert.equal(isStillDue({ read: readForTask, fresh: readForTask, now: testNow }), true)
+
+// Task completes and saves outcome: version becomes 2, last_error becomes window_missed, status stays pending
+const freshAfterTask = {
+  ...readForCall,
+  version: 2,
+  last_error: "window_missed",
+}
+// Scenario call runs second: versionStep is 1, isMissedTaskSaved is true -> still due!
+assert.equal(isStillDue({ read: readForCall, fresh: freshAfterTask, now: testNow }), true)
+
+// 10b. Order 2: Call executes first, then task
+// Call runs first: row is still pending, version 1 -> still due!
+assert.equal(isStillDue({ read: readForCall, fresh: readForCall, now: testNow }), true)
+
+// Call claims the row: status becomes "calling", version becomes 2
+const freshAfterCall = {
+  ...readForTask,
+  status: "calling",
+  version: 2,
+}
+// Task runs second: status is "calling" which is in ACTIVE_STATUSES -> still due!
+assert.equal(isStillDue({ read: readForTask, fresh: freshAfterCall, now: testNow }), true)
+
+// 10c. Race condition: new client appeal arrived while report was read
+const freshWithNewAppeal = {
+  ...readForCall,
+  last_miss_at: "2026-12-25T10:55:00+03:00",
+}
+assert.equal(isStillDue({ read: readForCall, fresh: freshWithNewAppeal, now: testNow }), false)
+assert.equal(isStillDue({ read: readForTask, fresh: freshWithNewAppeal, now: testNow }), false)
+
+// 10d. Race condition: row was closed in the meantime (e.g. customer called and talked)
+const freshClosed = {
+  ...readForCall,
+  status: "done",
+  closed_reason: "inbound_talk",
+  version: 2,
+}
+assert.equal(isStillDue({ read: readForCall, fresh: freshClosed, now: testNow }), false)
+assert.equal(isStillDue({ read: readForTask, fresh: freshClosed, now: testNow }), false)
+
+// 10e. Race condition: attempts changed or row postponed
+const freshAttemptsChanged = {
+  ...readForCall,
+  attempts: 2,
+}
+assert.equal(isStillDue({ read: readForCall, fresh: freshAttemptsChanged, now: testNow }), false)
+
+const freshPostponed = {
+  ...readForCall,
+  next_attempt_at: "2026-12-25T12:00:00+03:00",
+}
+assert.equal(isStillDue({ read: readForCall, fresh: freshPostponed, now: testNow }), false)
 
 console.log("dispatcher-payload tests passed")
