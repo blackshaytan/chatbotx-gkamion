@@ -290,7 +290,9 @@ module.exports = {
   uniqueRowsById,
 }
 
-// Stripped together with the exports when inlined, where queue helpers are in scope.
+// Stripped together with the exports when inlined, where schedule and queue
+// helpers are already in scope.
+var { indexSchedule, nextCallWindow, toIsoMoscow } = require("./pvz-schedule")
 var {
   ACTIVE_STATUSES,
   acceptChatRequest,
