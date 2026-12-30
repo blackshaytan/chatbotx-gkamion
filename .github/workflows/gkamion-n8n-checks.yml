@@ -69,9 +69,8 @@ jobs:
       - name: Test dispatcher payload
         run: node deploy/gkamion/n8n/test-dispatcher-payload.js
 
-      - name: Fail if generated drafts are stale
-        run: git diff --exit-code
-
+      # Upload before the stale check so a first generation can be committed
+      # from the artifact. The next run still requires a clean diff.
       - name: Upload generated drafts
         uses: actions/upload-artifact@v4
         with:
@@ -81,3 +80,6 @@ jobs:
             deploy/gkamion/n8n/novofon-callback-dispatcher.draft.json
             deploy/gkamion/n8n/novofon-callback-backfill.draft.json
           if-no-files-found: error
+
+      - name: Fail if generated drafts are stale
+        run: git diff --exit-code
