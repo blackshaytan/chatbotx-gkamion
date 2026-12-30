@@ -90,8 +90,9 @@ only when the reconcile of the same run is over and reads the queue after it.
   phone) are kept in workflow static data, `reconcile.reviews`; an unconfirmed
   row also gets `last_error = review:<reason>`.
 - A failure that lasts 30 minutes sends one alert per hour.
-- Needs `this.helpers.httpRequest` in Code nodes, `$env` access and a Postgres
-  credential on the reconcile nodes.
+- Needs `helpers.httpRequest` in Code nodes, `$env` access and a Postgres
+  credential on the reconcile nodes. The external task runner exposes `helpers`,
+  and `this` is not the Code node context there.
 
 ## Check before calls and tasks (dispatcher draft)
 

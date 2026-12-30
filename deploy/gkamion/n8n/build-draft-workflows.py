@@ -202,7 +202,7 @@ const state = $getWorkflowStaticData('global');
 const memory = { ...state.guard };
 const actions = await runGuard({
   items: $input.all().map((item) => item.json),
-  post: (body) => this.helpers.httpRequest({ method: 'POST', url: NOVOFON_DATA_API_URL, body, json: true, timeout: 15000 }),
+  post: (body) => helpers.httpRequest({ method: 'POST', url: NOVOFON_DATA_API_URL, body, json: true, timeout: 15000 }),
   token: $env.NOVOFON_DATA_API_TOKEN,
   now: new Date(),
   nextWindow,
@@ -294,7 +294,7 @@ return [{ json: await runReconcile({
   stateItems: json('Read Reconcile State'),
   eventItems: json('Read Reconcile Events'),
   queueItems: json('Read Reconcile Queue'),
-  post: (body) => this.helpers.httpRequest({ method: 'POST', url: NOVOFON_DATA_API_URL, body, json: true, timeout: 15000 }),
+  post: (body) => helpers.httpRequest({ method: 'POST', url: NOVOFON_DATA_API_URL, body, json: true, timeout: 15000 }),
   token: $env.NOVOFON_DATA_API_TOKEN,
   now: new Date(),
 }) }];
@@ -1370,7 +1370,7 @@ return [{ json: await runBackfill({
   scheduleItems: json('Read Backfill Schedule'),
   eventItems: json('Read Backfill Events'),
   queueItems: json('Read Backfill Queue'),
-  post: (body) => this.helpers.httpRequest({ method: 'POST', url: NOVOFON_DATA_API_URL, body, json: true, timeout: 15000 }),
+  post: (body) => helpers.httpRequest({ method: 'POST', url: NOVOFON_DATA_API_URL, body, json: true, timeout: 15000 }),
   token: $env.NOVOFON_DATA_API_TOKEN,
   now: new Date(),
 }) }];
