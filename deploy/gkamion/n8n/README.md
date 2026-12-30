@@ -46,9 +46,11 @@ workflows until rollout is approved.
   `callback_not_before`, the chat fields (`request_id`, `briefing`,
   `importance`, `conversation_id`, `contact_id`, `new_request_allowed`) and the
   Bearer secret for chat. Unknown fields such as a session id are not read.
+  The daytime Novofon request sends `numa` (phone) and `start_time` (call
+  start, epoch seconds) in the body. They are used only for misses, and only
+  when `phone` or `datetime` is missing.
 - A Novofon miss is registered through `registerMiss` with an `unconfirmed`
-  event and never dialed until a report confirms its session. The daytime HTTP
-  request still has no confirmed body format.
+  event and never dialed until a report confirms its session.
 - Each event is recorded first with `INSERT ... ON CONFLICT (event_key) DO
   NOTHING` into `novofon_callback_events` (Postgres node without a credential
   id; the credential is set at rollout). A conflict means the request was
