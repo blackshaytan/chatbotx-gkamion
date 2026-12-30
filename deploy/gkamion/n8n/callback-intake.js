@@ -9,7 +9,8 @@
  * the version that was read.
  *
  * Confirmed webhook fields: phone, reason, datetime, callback_not_before, the
- * chat fields and the Bearer secret. No Novofon session id is confirmed yet, so
+ * chat fields and the Bearer secret. The daytime Novofon request sends `numa`
+ * and `start_time` instead. No Novofon session id is confirmed yet, so
  * a Novofon miss is stored `unconfirmed` and is not dialed until a report
  * confirms it.
  */
@@ -18,6 +19,8 @@ const MISS_REASONS = new Set(["after_hours", "operators_no_answer"])
 const MISS_INPUT_ERROR =
   "phone and reason (after_hours|operators_no_answer) are required"
 const NO_WRITE = "none"
+const DAYTIME_PHONE_RE = /^7\d{10}$/
+const DAYTIME_START_RE = /^\d{10}$/
 
 // First non-empty value among the sources, as a string.
 const readField = (sources, name) => {
@@ -25,15 +28,33 @@ const readField = (sources, name) => {
   return value ? String(value) : ""
 }
 
+// The daytime Novofon request names the phone `numa` and the call start
+// `start_time` (epoch seconds). Unusable values are empty.
+const readDaytimeFields = (body) => {
+  const phone = normalizePhone(body.numa)
+  const startTime = String(body.start_time ?? "")
+  return {
+    phone: DAYTIME_PHONE_RE.test(phone) ? phone : "",
+    occurredAt: DAYTIME_START_RE.test(startTime) ? startTime : "",
+  }
+}
+
 const readCallbackInput = (webhook) => {
   const body = webhook.body || webhook
   const query = webhook.query || {}
   const headers = webhook.headers || {}
+  const reason = readField([body, query, webhook], "reason")
+  // Chat has its own contract and never uses the daytime names.
+  const daytime = MISS_REASONS.has(reason)
+    ? readDaytimeFields(body)
+    : { phone: "", occurredAt: "" }
   return {
     authorization: String(headers.authorization || headers.Authorization || ""),
-    reason: readField([body, query, webhook], "reason"),
-    phone: normalizePhone(readField([body, query, webhook], "phone")),
-    occurredAt: body.datetime || webhook.datetime || "",
+    reason,
+    phone:
+      normalizePhone(readField([body, query, webhook], "phone")) ||
+      daytime.phone,
+    occurredAt: body.datetime || webhook.datetime || daytime.occurredAt,
     callbackNotBefore: readField([body, query], "callback_not_before"),
     chat: {
       requestId: readField([body], "request_id"),
