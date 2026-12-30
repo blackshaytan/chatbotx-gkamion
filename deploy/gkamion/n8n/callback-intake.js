@@ -289,3 +289,14 @@ module.exports = {
   sqlText,
   uniqueRowsById,
 }
+
+// Stripped together with the exports when inlined, where queue helpers are in scope.
+var {
+  ACTIVE_STATUSES,
+  acceptChatRequest,
+  buildEvent,
+  CHAT_REASON,
+  normalizePhone,
+  registerMiss,
+  rowVersion,
+} = require("./callback-queue")

@@ -686,6 +686,7 @@ module.exports = {
   buildCallbackPayload,
   buildEvent,
   buildTaskErrorAlert,
+  CHAT_REASON,
   changeRequest,
   claimPending,
   closeRequest,
